@@ -454,11 +454,13 @@ def main() -> None:
             else:
                 evo_tag_txt = "[覺醒]" if lang == "zh" else "[Evo]"
                 hero_tag_txt = "[英雄]" if lang == "zh" else "[Hero]"
-                for item in filtered[:10]:
+                score_lbl = "評分" if lang == "zh" else "Score"
+                for item in filtered:
                     with st.container(border=True):
-                        c_rank, c_img, c_info, c_status = st.columns([0.6, 0.9, 5.2, 2.5])
+                        c_rank, c_img, c_info, c_status = st.columns([0.85, 0.85, 5.0, 2.5])
                         with c_rank:
                             st.markdown(f"### #{item['rank']}")
+                            st.caption(f"**{score_lbl}: {item['priority_score']}**")
                         with c_img:
                             if item["icon_url"]:
                                 st.image(item["icon_url"], width=68)
@@ -475,7 +477,8 @@ def main() -> None:
                                 else ""
                             )
                             st.markdown(
-                                f"**{item['name']}**{tag_str} | `{rarity_label(item['rarity'], lang)}` | **Lv.{item['actual_level']}**{pot_str}"
+                                f"**{item['name']}**{tag_str} | `{rarity_label(item['rarity'], lang)}` | "
+                                f"**Lv.{item['actual_level']}**{pot_str} | **{score_lbl}: {item['priority_score']}**"
                             )
                             st.write(format_card_reason(item, lang))
                             st.caption(
