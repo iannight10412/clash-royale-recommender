@@ -1043,13 +1043,20 @@ def main() -> None:
                                     lang,
                                     "t5_wr_compare",
                                     with_wr=f"{item['form_win_rate'] * 100:.1f}",
+                                    fg=item.get("form_decided", 0),
                                     norm_wr=f"{item['normal_win_rate'] * 100:.1f}",
+                                    ng=item.get("normal_decided", 0),
                                     lift=lift_str,
                                 )
                             )
                         elif item["form_win_rate"] is not None:
                             st.caption(
-                                tr(lang, "t5_wr_form_only", with_wr=f"{item['form_win_rate'] * 100:.1f}")
+                                tr(
+                                    lang,
+                                    "t5_wr_form_only",
+                                    with_wr=f"{item['form_win_rate'] * 100:.1f}",
+                                    fg=item.get("form_decided", 0),
+                                )
                             )
                         else:
                             st.caption(tr(lang, "t5_wr_no_data"))

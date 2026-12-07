@@ -650,6 +650,13 @@ def build_card_metrics(
     core_synergy_map = compute_core_synergy_bonuses(target_core_ids, meta_data, card_catalog)
 
     player_cards = player_data.get("cards_by_id", {})
+    min_wr_samples = 10
+    wr_prior_games = 10.0  # Bayesian smoothing toward 50% (5 wins / 10 pseudo-games)
+
+    def _smoothed_wr(wins: float, decided: float) -> float | None:
+        if decided < min_wr_samples:
+            return None
+        return (wins + wr_prior_games * 0.5) / (decided + wr_prior_games)
     metrics: dict[int, dict[str, Any]] = {}
 
     for cid, pcard in player_cards.items():
@@ -1295,6 +1302,13 @@ def get_next_meta_deck_recommendations(
     core_ids_list = [int(cid) for cid in (required_core_ids or [])]
     core_set = set(core_ids_list)
     player_cards = player_data.get("cards_by_id", {})
+    min_wr_samples = 10
+    wr_prior_games = 10.0  # Bayesian smoothing toward 50% (5 wins / 10 pseudo-games)
+
+    def _smoothed_wr(wins: float, decided: float) -> float | None:
+        if decided < min_wr_samples:
+            return None
+        return (wins + wr_prior_games * 0.5) / (decided + wr_prior_games)
     my_deck_sets = [set(int(cid) for cid in d.get("card_ids", [])) for d in my_decks]
     all_my_deck_cards: set[int] = set().union(*my_deck_sets) if my_deck_sets else set()
     sort_score_key = "base_score" if ignore_special_penalty else "score"
@@ -1493,6 +1507,13 @@ def get_evo_and_hero_investment_recommendations(
                 st["norm_decided"] += decided
 
     player_cards = player_data.get("cards_by_id", {})
+    min_wr_samples = 10
+    wr_prior_games = 10.0  # Bayesian smoothing toward 50% (5 wins / 10 pseudo-games)
+
+    def _smoothed_wr(wins: float, decided: float) -> float | None:
+        if decided < min_wr_samples:
+            return None
+        return (wins + wr_prior_games * 0.5) / (decided + wr_prior_games)
 
     def _analyze_my_deck_slot_fit(cid: int, form: str) -> tuple[int, int]:
         """Return (open_slot_decks, crowded_slot_decks) among player's saved decks containing cid."""
@@ -1536,7 +1557,8 @@ def get_evo_and_hero_investment_recommendations(
         st = meta_stats.get(cid, {})
         total_w = st.get("total_w", 0.0)
         usage_rate = total_w / total_meta_weight
-        norm_wr = (st.get("norm_wins", 0.0) / st["norm_decided"]) if st.get("norm_decided", 0.0) > 0 else None
+        norm_decided = st.get("norm_decided", 0.0)
+        norm_wr = _smoothed_wr(st.get("norm_wins", 0.0), norm_decided)
 
         for form in ("evo", "hero"):
             if form == "evo":
@@ -1544,7 +1566,7 @@ def get_evo_and_hero_investment_recommendations(
                     continue
                 form_w = st.get("evo_w", 0.0)
                 form_decided = st.get("evo_decided", 0.0)
-                form_wr = (st.get("evo_wins", 0.0) / form_decided) if form_decided > 0 else None
+                form_wr = _smoothed_wr(st.get("evo_wins", 0.0), form_decided)
                 has_other_form = bool(pcard.get("has_hero"))
                 form_icon = pcard.get("evo_icon_url") or cat.get("evo_icon_url") or pcard.get("icon_url", "")
             else:
@@ -1552,14 +1574,16 @@ def get_evo_and_hero_investment_recommendations(
                     continue
                 form_w = st.get("hero_w", 0.0)
                 form_decided = st.get("hero_decided", 0.0)
-                form_wr = (st.get("hero_wins", 0.0) / form_decided) if form_decided > 0 else None
+                form_wr = _smoothed_wr(st.get("hero_wins", 0.0), form_decided)
                 has_other_form = bool(pcard.get("has_evolution"))
                 form_icon = pcard.get("hero_icon_url") or cat.get("hero_icon_url") or pcard.get("icon_url", "")
 
             # 1. Usage & relevance score
             activation_rate = (form_w / total_w) if total_w > 0 else 0.0
             meta_usage_score = min(usage_rate * 180.0, 28.0)
-            activation_score = activation_rate * 26.0  # High when Meta almost always activates this form
+            # Confidence-weighted activation score so 1-2 game cards don't get full +26
+            act_confidence = total_w / (total_w + 8.0) if total_w > 0 else 0.0
+            activation_score = activation_rate * 26.0 * act_confidence
             player_usage_score = (
                 metric["my_deck_count"] * 22.0
                 + metric["battlelog_rate"] * 18.0
@@ -1568,12 +1592,12 @@ def get_evo_and_hero_investment_recommendations(
             # Card level readiness: higher potential level means you can actually play it right away
             level_readiness_score = (metric["potential_level"] / float(MAX_CARD_LEVEL)) * 16.0
 
-            # 2. Form vs Normal win-rate lift (clamped to avoid small-sample extremes)
+            # 2. Form vs Normal win-rate lift (only when BOTH sides have >= 10 games, Bayesian-smoothed)
             wr_lift = 0.0
-            if form_wr is not None and norm_wr is not None and form_decided >= 3:
+            if form_wr is not None and norm_wr is not None:
                 wr_lift = form_wr - norm_wr
                 wr_lift_score = max(-8.0, min(12.0, wr_lift * 60.0))
-            elif form_wr is not None and form_decided >= 3:
+            elif form_wr is not None:
                 wr_lift_score = max(-4.0, min(8.0, (form_wr - 0.50) * 40.0))
             else:
                 wr_lift_score = 0.0
@@ -1609,6 +1633,8 @@ def get_evo_and_hero_investment_recommendations(
                 "activation_rate": round(activation_rate, 3),
                 "form_win_rate": round(form_wr, 4) if form_wr is not None else None,
                 "normal_win_rate": round(norm_wr, 4) if norm_wr is not None else None,
+                "form_decided": int(form_decided),
+                "normal_decided": int(norm_decided),
                 "wr_lift": round(wr_lift, 4),
                 "my_deck_count": metric["my_deck_count"],
                 "has_other_form": has_other_form,
