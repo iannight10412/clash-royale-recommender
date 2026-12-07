@@ -1,0 +1,22 @@
+# Environment variables and secrets
+.env
+.env.*
+
+# Personal local saved decks (keep private)
+my_decks.json
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

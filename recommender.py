@@ -1,0 +1,1148 @@
+"""Recommendation engine for Clash Royale card upgrades, wild cards, and next Meta decks."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+RARITY_ORDER = ["common", "rare", "epic", "legendary", "champion"]
+
+RARITY_LABELS_ZH: dict[str, str] = {
+    "common": "Common",
+    "rare": "Rare",
+    "epic": "Epic",
+    "legendary": "Legendary",
+    "champion": "Champion",
+}
+
+RARITY_BASE_LEVEL: dict[str, int] = {
+    "common": 1,
+    "rare": 3,
+    "epic": 6,
+    "legendary": 9,
+    "champion": 11,
+}
+
+MAX_CARD_LEVEL = 16
+
+# Copies required to upgrade from actual_level -> actual_level + 1 (up to Lv 16)
+UPGRADE_COSTS: dict[str, dict[int, int]] = {
+    "common": {
+        1: 2,
+        2: 4,
+        3: 10,
+        4: 20,
+        5: 50,
+        6: 100,
+        7: 200,
+        8: 400,
+        9: 800,
+        10: 1000,
+        11: 1500,
+        12: 3000,
+        13: 5000,
+        14: 5500,
+        15: 7500,
+    },
+    "rare": {
+        3: 2,
+        4: 4,
+        5: 10,
+        6: 20,
+        7: 50,
+        8: 100,
+        9: 200,
+        10: 400,
+        11: 500,
+        12: 750,
+        13: 1250,
+        14: 1000,
+        15: 1400,
+    },
+    "epic": {
+        6: 2,
+        7: 4,
+        8: 10,
+        9: 20,
+        10: 40,
+        11: 50,
+        12: 100,
+        13: 200,
+        14: 130,
+        15: 180,
+    },
+    "legendary": {
+        9: 2,
+        10: 4,
+        11: 6,
+        12: 10,
+        13: 20,
+        14: 14,
+        15: 20,
+    },
+    "champion": {
+        11: 2,
+        12: 8,
+        13: 20,
+        14: 11,
+        15: 15,
+    },
+}
+
+# Gold cost per upgrade step (actual_level -> actual_level + 1, Lv 16 update)
+GOLD_UPGRADE_COSTS: dict[int, int] = {
+    1: 5,
+    2: 20,
+    3: 50,
+    4: 150,
+    5: 400,
+    6: 1000,
+    7: 2000,
+    8: 4000,
+    9: 8000,
+    10: 15000,
+    11: 25000,
+    12: 40000,
+    13: 60000,
+    14: 90000,
+    15: 120000,
+}
+
+# Relative effort weight per single copy across rarities (for cross-rarity deck cost comparison)
+RARITY_EFFORT_PER_COPY: dict[str, float] = {
+    "common": 1.0,
+    "rare": 4.0,
+    "epic": 20.0,
+    "legendary": 200.0,
+    "champion": 400.0,
+}
+
+EVO_SHARDS_PER_UNLOCK = 6
+
+# Level dependency tiers: how much card level affects real in-game interactions
+HIGH_LEVEL_DEPENDENCY_CARDS: set[str] = {
+    # Key spells with strict level breakpoints
+    "The Log",
+    "Zap",
+    "Fireball",
+    "Poison",
+    "Arrows",
+    "Barbarian Barrel",
+    "Giant Snowball",
+    "Lightning",
+    "Rocket",
+    "Void",
+    "Earthquake",
+    "Mirror",
+    # Win conditions / primary damage cores
+    "Hog Rider",
+    "Royal Hogs",
+    "Royal Giant",
+    "Goblin Barrel",
+    "Goblin Drill",
+    "Balloon",
+    "Graveyard",
+    "X-Bow",
+    "Mortar",
+    "Miner",
+    "Wall Breakers",
+    "Battle Ram",
+    "Ram Rider",
+    "Golem",
+    "Lava Hound",
+    "Electro Giant",
+    "Goblin Giant",
+    "Giant",
+    "Elixir Golem",
+    "Three Musketeers",
+    "Sparky",
+    "Mega Knight",
+    "P.E.K.K.A",
+    "Skeleton Barrel",
+    "Suspicious Bush",
+    "Rune Giant",
+    "Royal Recruits",
+    # Spell-sensitive / key ranged troops where -1 level gets one-shot
+    "Musketeer",
+    "Wizard",
+    "Ice Wizard",
+    "Electro Wizard",
+    "Mother Witch",
+    "Princess",
+    "Dart Goblin",
+    "Firecracker",
+    "Magic Archer",
+    "Flying Machine",
+    "Zappies",
+    "Archers",
+    "Goblin Gang",
+    "Furnace",
+    "Little Prince",
+    "Archer Queen",
+}
+
+LOW_LEVEL_DEPENDENCY_CARDS: set[str] = {
+    # 1-elixir cycle / distraction / utility spells where mechanics matter more than stats
+    "Skeletons",
+    "Ice Spirit",
+    "Electro Spirit",
+    "Fire Spirit",
+    "Heal Spirit",
+    "Tornado",
+    "Freeze",
+    "Rage",
+    "Clone",
+    "Tombstone",
+    "Skeleton Army",
+    "Bats",
+    "Ice Golem",
+    "Guards",
+    "Elixir Collector",
+}
+
+LEVEL_DEP_CONFIG: dict[str, dict[str, Any]] = {
+    "high": {
+        "multiplier": 1.20,
+        "badge": "High Level Dependency",
+        "desc": "Win condition, key spell breakpoint, or spell-sensitive unit",
+    },
+    "medium": {
+        "multiplier": 1.00,
+        "badge": "Medium Level Dependency",
+        "desc": "Standard tank, DPS troop, building, or champion",
+    },
+    "low": {
+        "multiplier": 0.65,
+        "badge": "Low Level Dependency",
+        "desc": "Cycle, distraction, or utility card; mechanics matter more than stats",
+    },
+}
+
+
+def get_level_dependency(card_name: str) -> dict[str, Any]:
+    """Return level-dependency tier, multiplier, badge, and explanation for a card."""
+    if card_name in LOW_LEVEL_DEPENDENCY_CARDS:
+        tier = "low"
+    elif card_name in HIGH_LEVEL_DEPENDENCY_CARDS:
+        tier = "high"
+    else:
+        tier = "medium"
+    cfg = LEVEL_DEP_CONFIG[tier]
+    return {
+        "tier": tier,
+        "multiplier": cfg["multiplier"],
+        "badge": cfg["badge"],
+        "desc": cfg["desc"],
+    }
+
+
+def get_next_level_requirement(rarity: str, actual_level: int) -> int | None:
+    """Return copies needed for actual_level -> actual_level + 1 (None if Lv >= MAX_CARD_LEVEL)."""
+    if actual_level >= MAX_CARD_LEVEL:
+        return None
+    table = UPGRADE_COSTS.get(rarity, UPGRADE_COSTS["common"])
+    clamped_lv = max(actual_level, RARITY_BASE_LEVEL.get(rarity, 1))
+    return table.get(clamped_lv, table[max(table.keys())])
+
+
+def get_cards_needed_to_target(
+    rarity: str,
+    actual_level: int,
+    current_count: int,
+    target_level: int = MAX_CARD_LEVEL,
+) -> int:
+    """Calculate total additional copies needed to reach target_level (up to MAX_CARD_LEVEL)."""
+    if actual_level >= target_level:
+        return 0
+    table = UPGRADE_COSTS.get(rarity, UPGRADE_COSTS["common"])
+    total_required = 0
+    start_lv = max(actual_level, RARITY_BASE_LEVEL.get(rarity, 1))
+    for lv in range(start_lv, min(target_level, MAX_CARD_LEVEL)):
+        total_required += table.get(lv, 0)
+    return max(0, total_required - max(0, current_count))
+
+
+def simulate_upgrade_state(rarity: str, actual_level: int, count: int) -> dict[str, Any]:
+    """Simulate upgrading a card as far as current copies allow, computing Gold costs.
+
+    Returns:
+      - potential_level: highest level reachable right now by spending Gold
+      - levels_upgradeable_now: how many levels can be upgraded right now
+      - leftover_count: remaining copies after reaching potential_level
+      - required_after_cap: copies needed for potential_level -> potential_level + 1
+      - shortage_after_cap: additional copies needed beyond leftover_count
+      - gold_to_cap_now: Gold required to upgrade from actual_level -> potential_level
+      - gold_to_max: Gold required to upgrade from actual_level -> MAX_CARD_LEVEL
+      - copies_capped_to_max: True if existing copies already cover all the way to Lv 16
+    """
+    lv = max(actual_level, RARITY_BASE_LEVEL.get(rarity, 1))
+    rem = max(0, int(count))
+    gold_to_cap_now = 0
+
+    while lv < MAX_CARD_LEVEL:
+        req = get_next_level_requirement(rarity, lv)
+        if req is None or rem < req:
+            break
+        rem -= req
+        gold_to_cap_now += GOLD_UPGRADE_COSTS.get(lv, 0)
+        lv += 1
+
+    potential_level = lv
+    levels_upgradeable_now = max(0, potential_level - actual_level)
+    gold_to_max = sum(
+        GOLD_UPGRADE_COSTS.get(step, 0)
+        for step in range(max(actual_level, RARITY_BASE_LEVEL.get(rarity, 1)), MAX_CARD_LEVEL)
+    )
+
+    if potential_level >= MAX_CARD_LEVEL:
+        required_after_cap = None
+        shortage_after_cap = 0
+        progress_after_cap = 1.0
+    else:
+        required_after_cap = get_next_level_requirement(rarity, potential_level) or 1
+        shortage_after_cap = max(0, required_after_cap - rem)
+        progress_after_cap = min(1.0, rem / required_after_cap)
+
+    return {
+        "potential_level": potential_level,
+        "levels_upgradeable_now": levels_upgradeable_now,
+        "leftover_count": rem,
+        "required_after_cap": required_after_cap,
+        "shortage_after_cap": shortage_after_cap,
+        "progress_after_cap": round(progress_after_cap, 3),
+        "gold_to_cap_now": gold_to_cap_now,
+        "gold_to_max": gold_to_max,
+        "copies_capped_to_max": potential_level >= MAX_CARD_LEVEL,
+    }
+
+
+def compute_account_gold_summary(card_metrics: dict[int, dict[str, Any]]) -> dict[str, int]:
+    """Aggregate total Gold needed to upgrade to current copy cap and to full Lv 16 across all owned cards."""
+    total_to_cap = sum(int(m.get("gold_to_cap_now", 0)) for m in card_metrics.values())
+    total_to_max = sum(int(m.get("gold_to_max", 0)) for m in card_metrics.values())
+    upgradeable_cards = sum(1 for m in card_metrics.values() if m.get("levels_upgradeable_now", 0) > 0)
+    return {
+        "gold_to_cap_now": total_to_cap,
+        "gold_to_max": total_to_max,
+        "upgradeable_cards": upgradeable_cards,
+    }
+
+
+def _count_battlelog_card_usage(battlelog: list[dict[str, Any]]) -> tuple[Counter[int], int]:
+    """Count how many recent battles the player used each card."""
+    counts: Counter[int] = Counter()
+    valid_battles = 0
+    for battle in battlelog:
+        team = battle.get("team") or []
+        if not team:
+            continue
+        cards = team[0].get("cards") or []
+        if len(cards) != 8:
+            continue
+        valid_battles += 1
+        for card in cards:
+            if "id" in card:
+                counts[int(card["id"])] += 1
+    return counts, valid_battles
+
+
+def build_card_metrics(
+    player_data: dict[str, Any],
+    card_catalog: dict[int, dict[str, Any]],
+    my_decks: list[dict[str, Any]],
+    battlelog: list[dict[str, Any]],
+    meta_data: dict[str, Any] | None,
+) -> dict[int, dict[str, Any]]:
+    """Compute unified investment metrics for every card in the player's collection."""
+    my_deck_counter: Counter[int] = Counter()
+    my_deck_names_by_card: dict[int, list[str]] = {}
+    for deck in my_decks:
+        dname = deck.get("name", "未命名卡組")
+        for cid in set(deck.get("card_ids", [])):
+            int_id = int(cid)
+            my_deck_counter[int_id] += 1
+            my_deck_names_by_card.setdefault(int_id, []).append(dname)
+
+    battlelog_counts, total_battles = _count_battlelog_card_usage(battlelog)
+
+    meta_decks = (meta_data or {}).get("decks", [])[:50]
+    meta_deck_counter: Counter[int] = Counter()
+    for mdeck in meta_decks:
+        for cid in set(mdeck.get("card_ids", [])):
+            meta_deck_counter[int(cid)] += 1
+
+    player_cards = player_data.get("cards_by_id", {})
+    metrics: dict[int, dict[str, Any]] = {}
+
+    for cid, pcard in player_cards.items():
+        catalog_entry = card_catalog.get(cid, {})
+        rarity = pcard.get("rarity") or catalog_entry.get("rarity", "common")
+        actual_level = int(pcard.get("actual_level", 1))
+        count = int(pcard.get("count", 0))
+        req_next = get_next_level_requirement(rarity, actual_level)
+        sim = simulate_upgrade_state(rarity, actual_level, count)
+
+        if actual_level >= MAX_CARD_LEVEL:
+            can_upgrade_now = False
+            shortage_next = 0
+            progress_next = 1.0
+            status_label = f"Maxed (Lv.{MAX_CARD_LEVEL})"
+        elif sim["copies_capped_to_max"]:
+            can_upgrade_now = True
+            shortage_next = 0
+            progress_next = 1.0
+            status_label = f"Copies capped to Lv.{MAX_CARD_LEVEL} (+{sim['levels_upgradeable_now']} lv, Gold only)"
+        else:
+            req_val = req_next or 1
+            shortage_next = max(0, req_val - count)
+            can_upgrade_now = count >= req_val
+            progress_next = min(1.0, count / req_val)
+            if sim["levels_upgradeable_now"] > 0:
+                status_label = (
+                    f"Copies reach Lv.{sim['potential_level']} ({sim['shortage_after_cap']:,} more for Lv.{sim['potential_level'] + 1})"
+                )
+            else:
+                status_label = f"Need {shortage_next:,} copies for Lv.{actual_level + 1}"
+
+        my_deck_cnt = my_deck_counter.get(cid, 0)
+        bl_uses = battlelog_counts.get(cid, 0)
+        bl_rate = (bl_uses / total_battles) if total_battles > 0 else 0.0
+        meta_cnt = meta_deck_counter.get(cid, 0)
+
+        # Investment value score: custom decks (highest) + battlelog + meta versatility
+        my_deck_score = my_deck_cnt * 45.0
+        battlelog_score = bl_rate * 25.0
+        meta_score = min(meta_cnt * 6.5, 45.0)
+        has_evo = bool(pcard.get("has_evolution", False))
+        has_hero = bool(pcard.get("has_hero", False))
+        special_bonus = (4.0 if has_evo else 0.0) + (4.0 if has_hero else 0.0)
+        base_value = my_deck_score + battlelog_score + meta_score + special_bonus
+
+        card_name = pcard.get("name") or catalog_entry.get("name", f"Card {cid}")
+        level_dep = get_level_dependency(card_name)
+
+        metrics[cid] = {
+            "id": cid,
+            "name": card_name,
+            "rarity": rarity,
+            "rarity_zh": RARITY_LABELS_ZH.get(rarity, rarity),
+            "actual_level": actual_level,
+            "potential_level": sim["potential_level"],
+            "levels_upgradeable_now": sim["levels_upgradeable_now"],
+            "leftover_count": sim["leftover_count"],
+            "required_after_cap": sim["required_after_cap"],
+            "shortage_after_cap": sim["shortage_after_cap"],
+            "progress_after_cap": sim["progress_after_cap"],
+            "gold_to_cap_now": sim["gold_to_cap_now"],
+            "gold_to_max": sim["gold_to_max"],
+            "copies_capped_to_max": sim["copies_capped_to_max"],
+            "count": count,
+            "required_next": req_next,
+            "shortage_next": shortage_next,
+            "can_upgrade_now": can_upgrade_now,
+            "progress_next": round(progress_next, 3),
+            "status_label": status_label,
+            "level_dep_tier": level_dep["tier"],
+            "level_dep_multiplier": level_dep["multiplier"],
+            "level_dep_badge": level_dep["badge"],
+            "level_dep_desc": level_dep["desc"],
+            "has_evolution": has_evo,
+            "has_hero": has_hero,
+            "supports_evolution": bool(
+                pcard.get("supports_evolution") or catalog_entry.get("supports_evolution", False)
+            ),
+            "supports_hero": bool(
+                pcard.get("supports_hero") or catalog_entry.get("supports_hero", False)
+            ),
+            "max_evolution_level": int(
+                pcard.get("max_evolution_level") or catalog_entry.get("max_evolution_level", 0)
+            ),
+            "icon_url": pcard.get("icon_url") or catalog_entry.get("icon_url", ""),
+            "evo_icon_url": pcard.get("evo_icon_url") or catalog_entry.get("evo_icon_url", ""),
+            "hero_icon_url": pcard.get("hero_icon_url") or catalog_entry.get("hero_icon_url", ""),
+            "my_deck_count": my_deck_cnt,
+            "my_deck_names": my_deck_names_by_card.get(cid, []),
+            "battlelog_uses": bl_uses,
+            "battlelog_rate": round(bl_rate, 3),
+            "meta_deck_count": meta_cnt,
+            "base_value": round(base_value, 2),
+        }
+
+    return metrics
+
+
+def _build_reason_text(item: dict[str, Any], include_status: bool = True) -> str:
+    """Compose a concise English recommendation note."""
+    parts: list[str] = [f"{item['level_dep_badge']} ({item['level_dep_desc']})"]
+    if item["meta_deck_count"] > 0:
+        parts.append(f"In {item['meta_deck_count']} Top-50 Meta decks")
+    if item["has_evolution"]:
+        parts.append("Evo unlocked")
+    if item.get("has_hero"):
+        parts.append("Hero unlocked")
+    if include_status:
+        if item["can_upgrade_now"]:
+            parts.append("Ready to upgrade")
+        elif item["actual_level"] < MAX_CARD_LEVEL and item["progress_next"] >= 0.7:
+            parts.append(f"{int(item['progress_next'] * 100)}% to next level")
+
+    return " | ".join(parts)
+
+
+def get_top_upgrade_priorities(
+    card_metrics: dict[int, dict[str, Any]],
+    top_n: int | None = None,
+    use_level_dependency: bool = True,
+) -> list[dict[str, Any]]:
+    """Rank cards by collection priority, factoring in potential level from existing copies.
+
+    Because collecting cards is much harder than earning Gold, a card whose current
+    copies already allow multiple upgrades is evaluated using its `potential_level`
+    (and receives a collection-need adjustment) rather than its un-upgraded level.
+    """
+    candidates: list[dict[str, Any]] = []
+
+    for item in card_metrics.values():
+        if item["actual_level"] >= MAX_CARD_LEVEL:
+            continue
+
+        pot_lv = item["potential_level"]
+        is_actively_used = item["my_deck_count"] > 0 or item["battlelog_uses"] > 0
+
+        # Evaluate card-collection urgency based on potential_level (after spending existing copies)
+        urgency_bonus = (MAX_CARD_LEVEL - pot_lv) * 2.5 if (is_actively_used and pot_lv <= 14) else 0.0
+        # Slight reduction when copies can already upgrade now (only waiting on Gold, not copies)
+        unspent_discount = item["levels_upgradeable_now"] * 4.0
+        dep_mult = item["level_dep_multiplier"] if use_level_dependency else 1.0
+
+        if item["copies_capped_to_max"]:
+            # Already has enough copies for Lv 16; no need to collect more copies
+            priority_score = max(0.0, (item["base_value"] * 0.25) * dep_mult)
+        else:
+            priority_score = max(0.0, (item["base_value"] + urgency_bonus - unspent_discount) * dep_mult)
+
+        row = dict(item)
+        row["priority_score"] = round(priority_score, 1)
+        row["reason"] = _build_reason_text(item, include_status=False)
+        candidates.append(row)
+
+    candidates.sort(
+        key=lambda x: (
+            not x["copies_capped_to_max"],
+            x["priority_score"],
+            x["level_dep_multiplier"] if use_level_dependency else 1.0,
+            x["meta_deck_count"],
+            -x["potential_level"],
+        ),
+        reverse=True,
+    )
+    for idx, row in enumerate(candidates, start=1):
+        row["rank"] = idx
+    return candidates if top_n is None else candidates[:top_n]
+
+
+def get_wildcard_recommendations_by_rarity(
+    card_metrics: dict[int, dict[str, Any]],
+    top_per_rarity: int = 3,
+    use_level_dependency: bool = True,
+) -> dict[str, list[dict[str, Any]]]:
+    """Return Top N wild card investment recommendations for each of the 5 rarities."""
+    grouped: dict[str, list[dict[str, Any]]] = {r: [] for r in RARITY_ORDER}
+
+    for item in card_metrics.values():
+        rarity = item["rarity"]
+        if rarity not in grouped:
+            continue
+        # Never recommend spending Wild Cards on cards that already have enough copies for Lv 16
+        if item["copies_capped_to_max"] or item["actual_level"] >= MAX_CARD_LEVEL:
+            continue
+
+        pot_lv = item["potential_level"]
+        # Cards with 0 upgradeable levels right now need wild cards more urgently than cards with surplus copies
+        if item["levels_upgradeable_now"] == 0:
+            wc_bonus = 10.0 + (item["progress_after_cap"] * 10.0)
+        else:
+            wc_bonus = max(0.0, 4.0 - item["levels_upgradeable_now"] * 2.0)
+
+        level_gap_bonus = (MAX_CARD_LEVEL - pot_lv) * 1.5 if (
+            item["my_deck_count"] > 0 or item["meta_deck_count"] > 0
+        ) else 0.0
+        dep_mult = item["level_dep_multiplier"] if use_level_dependency else 1.0
+
+        wc_score = (item["base_value"] + wc_bonus + level_gap_bonus) * dep_mult
+        row = dict(item)
+        row["wildcard_score"] = round(wc_score, 1)
+        row["reason"] = _build_reason_text(item, include_status=False)
+        grouped[rarity].append(row)
+
+    result: dict[str, list[dict[str, Any]]] = {}
+    for rarity in RARITY_ORDER:
+        items = grouped[rarity]
+        items.sort(
+            key=lambda x: (
+                x["wildcard_score"],
+                x["level_dep_multiplier"] if use_level_dependency else 1.0,
+                x["meta_deck_count"],
+            ),
+            reverse=True,
+        )
+        result[rarity] = items[:top_per_rarity]
+    return result
+
+
+def analyze_my_deck_bottlenecks(
+    deck: dict[str, Any],
+    card_metrics: dict[int, dict[str, Any]],
+    card_catalog: dict[int, dict[str, Any]],
+    use_level_dependency: bool = True,
+) -> dict[str, Any]:
+    """Analyze level bottlenecks for a single custom deck."""
+    card_ids = [int(cid) for cid in deck.get("card_ids", [])]
+    cards_detail: list[dict[str, Any]] = []
+
+    for cid in card_ids:
+        if cid in card_metrics:
+            info = dict(card_metrics[cid])
+            info["owned"] = True
+        else:
+            cat = card_catalog.get(cid, {})
+            rarity = cat.get("rarity", "common")
+            info = {
+                "id": cid,
+                "name": cat.get("name", f"Card {cid}"),
+                "rarity": rarity,
+                "rarity_zh": RARITY_LABELS_ZH.get(rarity, rarity),
+                "actual_level": 0,
+                "count": 0,
+                "required_next": None,
+                "shortage_next": 0,
+                "can_upgrade_now": False,
+                "progress_next": 0.0,
+                "status_label": "Not unlocked",
+                "has_evolution": False,
+                "icon_url": cat.get("icon_url", ""),
+                "owned": False,
+            }
+        cards_detail.append(info)
+
+    levels = [c["actual_level"] for c in cards_detail if c["actual_level"] > 0]
+    avg_level = round(sum(levels) / len(levels), 2) if levels else 0.0
+    min_level = min(levels) if levels else 0
+
+    # Pick the biggest bottleneck among cards < MAX_CARD_LEVEL, weighting by level dependency
+    # so low-dependency cycle/utility cards don't overshadow high-dependency win-cons/spells.
+    def _effective_bottleneck_level(card: dict[str, Any]) -> float:
+        if not use_level_dependency:
+            return float(card["actual_level"])
+        tier = card.get("level_dep_tier", "medium")
+        offset = -0.5 if tier == "high" else (1.5 if tier == "low" else 0.0)
+        return card["actual_level"] + offset
+
+    upgradeable = [c for c in cards_detail if c["owned"] and c["actual_level"] < MAX_CARD_LEVEL]
+    upgradeable.sort(
+        key=lambda c: (
+            _effective_bottleneck_level(c),
+            c["actual_level"],
+            -c["progress_next"],
+        )
+    )
+    top_bottlenecks = upgradeable[:2]
+
+    return {
+        "avg_level": avg_level,
+        "min_level": min_level,
+        "gold_to_cap_now": sum(int(c.get("gold_to_cap_now", 0)) for c in cards_detail),
+        "gold_to_max": sum(int(c.get("gold_to_max", 0)) for c in cards_detail),
+        "cards": sorted(cards_detail, key=lambda c: (c["actual_level"], not c["can_upgrade_now"])),
+        "top_bottlenecks": top_bottlenecks,
+        "ready_count": sum(1 for c in cards_detail if c["can_upgrade_now"]),
+    }
+
+
+WIN_CONDITION_CARDS: set[str] = {
+    "Hog Rider",
+    "Royal Hogs",
+    "Royal Giant",
+    "Goblin Barrel",
+    "Goblin Drill",
+    "Balloon",
+    "Graveyard",
+    "X-Bow",
+    "Mortar",
+    "Miner",
+    "Wall Breakers",
+    "Battle Ram",
+    "Ram Rider",
+    "Golem",
+    "Lava Hound",
+    "Electro Giant",
+    "Goblin Giant",
+    "Giant",
+    "Elixir Golem",
+    "Three Musketeers",
+    "Sparky",
+    "Mega Knight",
+    "P.E.K.K.A",
+    "Skeleton Barrel",
+    "Suspicious Bush",
+    "Rune Giant",
+    "Royal Recruits",
+}
+
+SPELL_CARDS: set[str] = {
+    "The Log",
+    "Zap",
+    "Fireball",
+    "Poison",
+    "Arrows",
+    "Barbarian Barrel",
+    "Giant Snowball",
+    "Lightning",
+    "Rocket",
+    "Void",
+    "Earthquake",
+    "Tornado",
+    "Freeze",
+    "Rage",
+    "Clone",
+    "Mirror",
+    "Royal Delivery",
+    "Goblin Curse",
+}
+
+
+def _card_role(name: str) -> str:
+    if name in WIN_CONDITION_CARDS:
+        return "wincon"
+    if name in SPELL_CARDS:
+        return "spell"
+    return "support"
+
+
+def _score_candidate_deck(
+    mdeck: dict[str, Any],
+    player_cards: dict[int, dict[str, Any]],
+    card_catalog: dict[int, dict[str, Any]],
+    my_deck_sets: list[set[int]],
+    all_my_deck_cards: set[int],
+    core_set: set[int],
+    available_evo_shards: int,
+    target_level: int,
+    deck_source: str = "meta",
+) -> dict[str, Any] | None:
+    card_ids = [int(cid) for cid in mdeck.get("card_ids", [])]
+    if len(set(card_ids)) != 8:
+        return None
+
+    deck_set = set(card_ids)
+    is_exact_my_deck = any(deck_set == existing for existing in my_deck_sets)
+    core_matches = len(deck_set & core_set) if core_set else 0
+
+    core_evo_ids = [int(cid) for cid in mdeck.get("evo_card_ids", []) if int(cid) in deck_set]
+    core_hero_ids = [int(cid) for cid in mdeck.get("hero_card_ids", []) if int(cid) in deck_set]
+    core_evo_set = set(core_evo_ids)
+    core_hero_set = set(core_hero_ids)
+
+    card_rows: list[dict[str, Any]] = []
+    total_level = 0
+    total_potential_level = 0
+    total_shortage_copies = 0
+    deck_gold_to_cap = 0
+    deck_gold_to_max = 0
+    shortage_by_rarity: dict[str, int] = {r: 0 for r in RARITY_ORDER}
+    total_effort = 0.0
+    unowned_count = 0
+    missing_evo_ids: list[int] = []
+    missing_hero_ids: list[int] = []
+
+    for cid in card_ids:
+        pcard = player_cards.get(cid)
+        cat = card_catalog.get(cid, {})
+        rarity = (pcard or cat).get("rarity", "common")
+        name = (pcard or cat).get("name", f"Card {cid}")
+        icon_url = (pcard or cat).get("icon_url", "")
+
+        if pcard:
+            actual_lv = int(pcard["actual_level"])
+            count = int(pcard["count"])
+            has_evo = bool(pcard.get("has_evolution", False))
+            has_hero = bool(pcard.get("has_hero", False))
+            sim = simulate_upgrade_state(rarity, actual_lv, count)
+            potential_lv = sim["potential_level"]
+            card_gold_cap = sim["gold_to_cap_now"]
+            card_gold_max = sim["gold_to_max"]
+            shortage_target = get_cards_needed_to_target(rarity, actual_lv, count, target_level)
+            req_next = get_next_level_requirement(rarity, actual_lv)
+            shortage_next = max(0, (req_next or 0) - count) if actual_lv < MAX_CARD_LEVEL else 0
+        else:
+            unowned_count += 1
+            actual_lv = max(1, RARITY_BASE_LEVEL.get(rarity, 1) - 1)
+            potential_lv = actual_lv
+            count = 0
+            has_evo = False
+            has_hero = False
+            card_gold_cap = 0
+            card_gold_max = sum(
+                GOLD_UPGRADE_COSTS.get(step, 0)
+                for step in range(RARITY_BASE_LEVEL.get(rarity, 1), MAX_CARD_LEVEL)
+            )
+            shortage_target = get_cards_needed_to_target(
+                rarity, RARITY_BASE_LEVEL.get(rarity, 1), 0, target_level
+            ) + 1
+            shortage_next = 1
+
+        total_level += actual_lv
+        total_potential_level += potential_lv
+        deck_gold_to_cap += card_gold_cap
+        deck_gold_to_max += card_gold_max
+        total_shortage_copies += shortage_target
+        shortage_by_rarity[rarity] = shortage_by_rarity.get(rarity, 0) + shortage_target
+        total_effort += shortage_target * RARITY_EFFORT_PER_COPY.get(rarity, 1.0)
+
+        is_core_evo = cid in core_evo_set
+        is_core_hero = cid in core_hero_set
+        if is_core_evo and not has_evo:
+            missing_evo_ids.append(cid)
+        if is_core_hero and not has_hero:
+            missing_hero_ids.append(cid)
+
+        card_rows.append(
+            {
+                "id": cid,
+                "name": name,
+                "rarity": rarity,
+                "rarity_zh": RARITY_LABELS_ZH.get(rarity, rarity),
+                "actual_level": actual_lv if pcard else 0,
+                "potential_level": potential_lv if pcard else 0,
+                "owned": pcard is not None,
+                "count": count,
+                "shortage_next": shortage_next,
+                "shortage_to_14": shortage_target,
+                "gold_to_cap_now": card_gold_cap,
+                "gold_to_max": card_gold_max,
+                "is_core_evo": is_core_evo,
+                "is_core_hero": is_core_hero,
+                "has_evolution": has_evo,
+                "has_hero": has_hero,
+                "in_my_decks": cid in all_my_deck_cards,
+                "icon_url": icon_url,
+            }
+        )
+
+    avg_level = total_level / 8.0
+    avg_potential_level = total_potential_level / 8.0
+    max_overlap = max((len(deck_set & s) for s in my_deck_sets), default=0)
+    shared_with_any = len(deck_set & all_my_deck_cards)
+
+    missing_evo_count = len(missing_evo_ids)
+    shards_needed = missing_evo_count * EVO_SHARDS_PER_UNLOCK
+    unlockable_evos = min(missing_evo_count, max(0, available_evo_shards) // EVO_SHARDS_PER_UNLOCK)
+    unmet_evos = missing_evo_count - unlockable_evos
+    evo_penalty = (unmet_evos * 8.0) + (unlockable_evos * 2.0)
+
+    missing_hero_count = len(missing_hero_ids)
+    hero_penalty = missing_hero_count * 8.0
+    total_special_penalty = evo_penalty + hero_penalty
+
+    effort_penalty = min((total_effort / 40000.0) * 28.0, 28.0) + (unowned_count * 6.0)
+
+    usage_rate = float(mdeck.get("usage_rate", 0.0))
+    win_rate = float(mdeck.get("win_rate", 0.5))
+
+    level_score = (avg_potential_level / float(MAX_CARD_LEVEL)) * 45.0
+    overlap_score = (shared_with_any * 3.5) + (max_overlap * 1.5)
+    meta_strength_score = min(usage_rate * 250.0, 15.0) + max(0.0, (win_rate - 0.45) * 40.0)
+
+    base_score = level_score + overlap_score + meta_strength_score - effort_penalty
+    final_score = base_score - total_special_penalty
+
+    missing_evo_names = [
+        (card_catalog.get(cid) or player_cards.get(cid) or {}).get("name", str(cid))
+        for cid in missing_evo_ids
+    ]
+    missing_hero_names = [
+        (card_catalog.get(cid) or player_cards.get(cid) or {}).get("name", str(cid))
+        for cid in missing_hero_ids
+    ]
+
+    active_order: list[int] = []
+    for cid in core_evo_ids + core_hero_ids:
+        if cid in deck_set and cid not in active_order and len(active_order) < 3:
+            active_order.append(cid)
+    # If fewer than 3 special slots were explicitly recorded, prioritize cards with Evo/Hero for remaining slots 1-3
+    if len(active_order) < 3:
+        remaining_for_slots = [cid for cid in card_ids if cid not in active_order]
+        remaining_for_slots.sort(
+            key=lambda cid: (
+                bool((player_cards.get(cid) or {}).get("has_hero") or (player_cards.get(cid) or {}).get("has_evolution")),
+                bool((card_catalog.get(cid) or {}).get("supports_hero") or (card_catalog.get(cid) or {}).get("supports_evolution")),
+            ),
+            reverse=True,
+        )
+        for cid in remaining_for_slots:
+            if len(active_order) >= 3:
+                break
+            pcard = player_cards.get(cid) or {}
+            cat = card_catalog.get(cid) or {}
+            if pcard.get("has_hero") or pcard.get("has_evolution") or cat.get("supports_hero") or cat.get("supports_evolution"):
+                active_order.append(cid)
+    ordered_card_ids = active_order + [cid for cid in card_ids if cid not in active_order]
+
+    return {
+        "card_ids": ordered_card_ids,
+        "evo_card_ids": core_evo_ids,
+        "hero_card_ids": core_hero_ids,
+        "tower_troop_id": int(mdeck.get("tower_troop_id") or 159000000),
+        "deck_source": deck_source,
+        "cards": sorted(
+            card_rows,
+            key=lambda c: (not (c["is_core_evo"] or c["is_core_hero"]), c["actual_level"]),
+        ),
+        "avg_level": round(avg_level, 2),
+        "avg_potential_level": round(avg_potential_level, 2),
+        "gold_to_cap_now": deck_gold_to_cap,
+        "gold_to_max": deck_gold_to_max,
+        "total_shortage_to_14": total_shortage_copies,
+        "shortage_by_rarity": {k: v for k, v in shortage_by_rarity.items() if v > 0},
+        "max_overlap": max_overlap,
+        "shared_with_any_my_deck": shared_with_any,
+        "usage_count": int(mdeck.get("usage_count", 0)),
+        "usage_rate": usage_rate,
+        "win_rate": win_rate,
+        "missing_evo_ids": missing_evo_ids,
+        "missing_evo_names": missing_evo_names,
+        "missing_hero_ids": missing_hero_ids,
+        "missing_hero_names": missing_hero_names,
+        "evo_shards_needed": shards_needed,
+        "unlockable_with_shards": unlockable_evos,
+        "unmet_evos": unmet_evos,
+        "evo_penalty": round(evo_penalty, 1),
+        "hero_penalty": round(hero_penalty, 1),
+        "total_special_penalty": round(total_special_penalty, 1),
+        "core_matches": core_matches,
+        "core_total_requested": len(core_set),
+        "is_exact_my_deck": is_exact_my_deck,
+        "base_score": round(base_score, 1),
+        "score": round(final_score, 1),
+    }
+
+
+def _adapt_meta_deck_for_cores(
+    template_deck: dict[str, Any],
+    core_ids: list[int],
+    player_cards: dict[int, dict[str, Any]],
+    card_catalog: dict[int, dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Adapt a proven Meta deck by swapping in missing core cards into matching-role slots."""
+    cards = [int(cid) for cid in template_deck.get("card_ids", [])]
+    if len(set(cards)) != 8:
+        return None
+
+    core_set = set(core_ids)
+    missing_cores = [cid for cid in core_ids if cid not in cards]
+    if not missing_cores:
+        return None
+
+    new_cards = list(cards)
+    for target_cid in missing_cores:
+        target_name = card_catalog.get(target_cid, {}).get("name", "")
+        target_role = _card_role(target_name)
+        target_elixir = card_catalog.get(target_cid, {}).get("elixir_cost") or 4
+
+        replaceable = [cid for cid in new_cards if cid not in core_set]
+        if not replaceable:
+            return None
+
+        # Prefer replacing same-role card with closest elixir cost (and lower player level)
+        def _replace_priority(cid: int) -> tuple[int, int, int]:
+            cname = card_catalog.get(cid, {}).get("name", "")
+            crole = _card_role(cname)
+            celixir = card_catalog.get(cid, {}).get("elixir_cost") or 4
+            plv = int(player_cards.get(cid, {}).get("actual_level", 1))
+            same_role = 0 if crole == target_role else 1
+            return (same_role, abs(celixir - target_elixir), plv)
+
+        replaceable.sort(key=_replace_priority)
+        drop_cid = replaceable[0]
+        new_cards[new_cards.index(drop_cid)] = target_cid
+
+    # Preserve up to 3 Evo/Hero slots from remaining template cards + newly inserted core cards
+    evo_ids: list[int] = [int(c) for c in template_deck.get("evo_card_ids", []) if int(c) in new_cards]
+    hero_ids: list[int] = [int(c) for c in template_deck.get("hero_card_ids", []) if int(c) in new_cards]
+    used_special = set(evo_ids) | set(hero_ids)
+
+    for cid in core_ids:
+        if len(used_special) >= 3 or cid in used_special:
+            continue
+        pcard = player_cards.get(cid, {})
+        cat = card_catalog.get(cid, {})
+        if pcard.get("has_evolution") or cat.get("supports_evolution"):
+            evo_ids.append(cid)
+            used_special.add(cid)
+        elif pcard.get("has_hero") or cat.get("supports_hero"):
+            hero_ids.append(cid)
+            used_special.add(cid)
+
+    return {
+        "card_ids": new_cards,
+        "evo_card_ids": evo_ids[:3],
+        "hero_card_ids": hero_ids[: max(0, 3 - len(evo_ids))],
+        "tower_troop_id": template_deck.get("tower_troop_id", 159000000),
+        "usage_count": 0,
+        "usage_rate": 0.0,
+        "win_rate": float(template_deck.get("win_rate", 0.5)),
+    }
+
+
+def get_next_meta_deck_recommendations(
+    player_data: dict[str, Any],
+    card_catalog: dict[int, dict[str, Any]],
+    my_decks: list[dict[str, Any]],
+    meta_data: dict[str, Any] | None,
+    available_evo_shards: int = 0,
+    top_n: int = 5,
+    target_level: int = MAX_CARD_LEVEL,
+    required_core_ids: list[int] | None = None,
+    ignore_special_penalty: bool = False,
+) -> list[dict[str, Any]]:
+    """Recommend Top N decks to build next, supporting any core card (including off-meta)."""
+    meta_decks = (meta_data or {}).get("decks", [])
+    if not meta_decks:
+        return []
+
+    core_ids_list = [int(cid) for cid in (required_core_ids or [])]
+    core_set = set(core_ids_list)
+    player_cards = player_data.get("cards_by_id", {})
+    my_deck_sets = [set(int(cid) for cid in d.get("card_ids", [])) for d in my_decks]
+    all_my_deck_cards: set[int] = set().union(*my_deck_sets) if my_deck_sets else set()
+    sort_score_key = "base_score" if ignore_special_penalty else "score"
+
+    # General browsing focuses on proven multi-game Meta decks; core search scans all observed decks
+    if not core_set:
+        high_usage = [d for d in meta_decks if int(d.get("usage_count", 0)) >= 2]
+        search_pool = high_usage if len(high_usage) >= top_n else meta_decks
+    else:
+        search_pool = meta_decks
+
+    scored_meta: list[dict[str, Any]] = []
+    for mdeck in search_pool:
+        deck_set = {int(cid) for cid in mdeck.get("card_ids", [])}
+        if not core_set and any(deck_set == existing for existing in my_deck_sets):
+            continue
+        if core_set and not (deck_set & core_set):
+            continue
+        scored = _score_candidate_deck(
+            mdeck=mdeck,
+            player_cards=player_cards,
+            card_catalog=card_catalog,
+            my_deck_sets=my_deck_sets,
+            all_my_deck_cards=all_my_deck_cards,
+            core_set=core_set,
+            available_evo_shards=available_evo_shards,
+            target_level=target_level,
+            deck_source="meta",
+        )
+        if scored:
+            scored_meta.append(scored)
+
+    if not core_set:
+        scored_meta.sort(key=lambda d: (d[sort_score_key], d["avg_potential_level"]), reverse=True)
+        return scored_meta[:top_n]
+
+    # Exact matches from observed Top-50 Meta decks
+    exact_meta = [d for d in scored_meta if d["core_matches"] == len(core_set)]
+    exact_meta.sort(key=lambda d: (d[sort_score_key], d["avg_potential_level"]), reverse=True)
+
+    results = list(exact_meta[:top_n])
+    seen_keys = {tuple(sorted(d["card_ids"])) for d in results}
+
+    # If chosen core card(s) had fewer than top_n Meta matches (including 0 off-meta matches),
+    # adapt the player's highest-scoring Meta templates around the chosen core card(s).
+    if len(results) < top_n:
+        template_candidates: list[dict[str, Any]] = []
+        for mdeck in meta_decks[:40]:
+            scored_tpl = _score_candidate_deck(
+                mdeck=mdeck,
+                player_cards=player_cards,
+                card_catalog=card_catalog,
+                my_deck_sets=my_deck_sets,
+                all_my_deck_cards=all_my_deck_cards,
+                core_set=set(),
+                available_evo_shards=available_evo_shards,
+                target_level=target_level,
+                deck_source="meta",
+            )
+            if scored_tpl:
+                template_candidates.append(scored_tpl)
+        template_candidates.sort(key=lambda d: (d[sort_score_key], d["avg_potential_level"]), reverse=True)
+
+        adapted_list: list[dict[str, Any]] = []
+        for tpl in template_candidates:
+            adapted_raw = _adapt_meta_deck_for_cores(tpl, core_ids_list, player_cards, card_catalog)
+            if not adapted_raw:
+                continue
+            key = tuple(sorted(adapted_raw["card_ids"]))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            scored_adapted = _score_candidate_deck(
+                mdeck=adapted_raw,
+                player_cards=player_cards,
+                card_catalog=card_catalog,
+                my_deck_sets=my_deck_sets,
+                all_my_deck_cards=all_my_deck_cards,
+                core_set=core_set,
+                available_evo_shards=available_evo_shards,
+                target_level=target_level,
+                deck_source="adapted",
+            )
+            if scored_adapted:
+                adapted_list.append(scored_adapted)
+
+        adapted_list.sort(key=lambda d: (d[sort_score_key], d["avg_potential_level"]), reverse=True)
+        needed = top_n - len(results)
+        results.extend(adapted_list[:needed])
+
+    return results[:top_n]
+
+
+def get_core_support_upgrade_recommendations(
+    matched_decks: list[dict[str, Any]],
+    card_metrics: dict[int, dict[str, Any]],
+    core_ids: list[int],
+    top_n: int = 8,
+    use_level_dependency: bool = True,
+) -> list[dict[str, Any]]:
+    """Recommend which cards to prioritize collecting/investing in for the selected core card(s)."""
+    if not matched_decks:
+        return []
+
+    core_set = {int(cid) for cid in core_ids}
+    freq: Counter[int] = Counter()
+    for deck in matched_decks:
+        for cid in deck.get("card_ids", []):
+            freq[int(cid)] += 1
+
+    rows: list[dict[str, Any]] = []
+    for cid, deck_cnt in freq.items():
+        metric = card_metrics.get(cid)
+        if not metric or metric["actual_level"] >= MAX_CARD_LEVEL:
+            continue
+        is_core = cid in core_set
+        dep_mult = metric["level_dep_multiplier"] if use_level_dependency else 1.0
+        score = (
+            (50.0 if is_core else 0.0)
+            + (deck_cnt * 20.0)
+            + (MAX_CARD_LEVEL - metric["actual_level"]) * 2.0
+        ) * dep_mult
+        row = dict(metric)
+        row["is_selected_core"] = is_core
+        row["matched_deck_count"] = deck_cnt
+        row["core_upgrade_score"] = round(score, 1)
+        rows.append(row)
+
+    rows.sort(
+        key=lambda x: (x["is_selected_core"], x["core_upgrade_score"], -x["actual_level"]),
+        reverse=True,
+    )
+    return rows[:top_n]

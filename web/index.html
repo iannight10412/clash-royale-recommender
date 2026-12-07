@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clash Royale | Card & Deck Planner</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>CR Planner</h1>
+        <p class="muted">Local Web Server</p>
+      </div>
+
+      <div class="control-group">
+        <label for="playerTagInput">Player Tag</label>
+        <input id="playerTagInput" type="text" value="#2LC009JJ0" placeholder="#2LC009JJ0" />
+        <div class="btn-row">
+          <button id="loadPlayerBtn" class="btn primary">Load</button>
+          <button id="forceRefreshBtn" class="btn secondary">Refresh</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="toggle-row">
+          <input id="levelDepToggle" type="checkbox" checked />
+          <span>Level-Dependency Weighting</span>
+        </label>
+        <p class="hint">High x1.20 / Medium x1.00 / Low x0.65</p>
+      </div>
+
+      <div class="control-group">
+        <label for="evoShardsInput">Available Evo Shards</label>
+        <input id="evoShardsInput" type="number" min="0" max="60" value="0" />
+        <p class="hint">6 shards unlock 1 Evolution.</p>
+      </div>
+
+      <div class="control-group">
+        <div class="section-label">Global Meta Cache</div>
+        <div id="metaInfo" class="hint">Loading cache info...</div>
+        <button id="refreshMetaBtn" class="btn secondary full">Update Top-50 Meta</button>
+      </div>
+
+      <div class="control-group">
+        <a href="/docs" target="_blank" class="link-muted">API Docs (/docs)</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="errorBanner" class="banner error hidden"></div>
+      <div id="loadingBanner" class="banner info hidden">Loading player data...</div>
+
+      <section id="summaryStrip" class="kpi-grid"></section>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="collection">Card Collection Priority</button>
+        <button class="tab" data-tab="wildcards">Wild Cards by Rarity</button>
+        <button class="tab" data-tab="mydecks">My Decks</button>
+        <button class="tab" data-tab="nextdeck">Next Deck</button>
+      </nav>
+
+      <!-- Tab 1 -->
+      <section id="tab-collection" class="tab-panel active">
+        <div class="panel-header">
+          <h2>Card Collection Priority (All Rarities)</h2>
+          <p class="muted">Simulates spending existing copies first (Potential Level) and prioritizes cards that truly lack copies.</p>
+        </div>
+        <details class="rules-box">
+          <summary>Scoring Rules</summary>
+          <ul>
+            <li><strong>Base Score</strong>: Saved Decks x 45 + Recent Usage Rate x 25 + Top-50 Meta Count x 6.5 (cap 45) + Evo/Hero unlocked +4 each.</li>
+            <li><strong>Potential Level Adjustment</strong>: Low-level urgency (16 - Potential Level) x 2.5 if actively used; -4 per level already upgradeable now; cards capped to Lv.16 multiplied by 0.25.</li>
+            <li><strong>Level Dependency</strong>: High x1.20 (win-cons, key spells, spell-sensitive troops), Medium x1.00, Low x0.65 (cycle/utility).</li>
+          </ul>
+        </details>
+        <div class="filters-row">
+          <select id="statusFilter">
+            <option value="all">All Non-Maxed</option>
+            <option value="ready">Upgradeable Now</option>
+            <option value="needs">Needs More Copies</option>
+          </select>
+          <select id="rarityFilter">
+            <option value="all">All Rarities</option>
+            <option value="common">Common</option>
+            <option value="rare">Rare</option>
+            <option value="epic">Epic</option>
+            <option value="legendary">Legendary</option>
+            <option value="champion">Champion</option>
+          </select>
+          <input id="searchCardInput" type="text" placeholder="Search card name..." />
+        </div>
+        <div id="collectionList" class="card-stack"></div>
+      </section>
+
+      <!-- Tab 2 -->
+      <section id="tab-wildcards" class="tab-panel">
+        <div class="panel-header">
+          <h2>Wild Card Priority by Rarity (Top 3 Each)</h2>
+          <p class="muted">Cards that already have enough copies for Lv.16 are automatically excluded.</p>
+        </div>
+        <details class="rules-box">
+          <summary>Scoring Rules</summary>
+          <ul>
+            <li><strong>Exclusion</strong>: Cards whose existing copies already cover Lv.16 are excluded.</li>
+            <li><strong>Base Score</strong>: Saved Decks x 45 + Recent Usage Rate x 25 + Top-50 Meta Count x 6.5 (cap 45) + Evo/Hero +4 each.</li>
+            <li><strong>Copy Shortage Bonus</strong>: +10 to +20 when 0 levels are upgradeable now; 0 to +2 when surplus copies exist; plus (16 - Potential Level) x 1.5.</li>
+            <li><strong>Level Dependency</strong>: High x1.20 / Medium x1.00 / Low x0.65 (sidebar toggle).</li>
+          </ul>
+        </details>
+        <div id="wildcardsContainer"></div>
+      </section>
+
+      <!-- Tab 3 -->
+      <section id="tab-mydecks" class="tab-panel">
+        <div class="panel-header">
+          <h2>My Decks & Bottleneck Analysis</h2>
+          <p class="muted">Saved in your browser localStorage. Slots [S1]-[S3] are active Evo / Hero slots.</p>
+        </div>
+        <details class="rules-box">
+          <summary>Bottleneck Rules</summary>
+          <ul>
+            <li>Picks the top 2 non-maxed (Lv &lt; 16) bottlenecks in each deck by actual level and level dependency.</li>
+            <li>With Level-Dependency ON, high-dependency cards shift -0.5 effective levels and low-dependency cycle cards shift +1.5.</li>
+          </ul>
+        </details>
+
+        <details class="add-deck-box" open>
+          <summary>Add a Deck</summary>
+          <div class="subtabs">
+            <button class="subtab active" data-subtab="link">Paste Copy Deck Link</button>
+            <button class="subtab" data-subtab="manual">Select 8 Cards Manually</button>
+            <button class="subtab" data-subtab="recent">Import from Recent Battles</button>
+          </div>
+
+          <div id="subtab-link" class="subtab-panel active">
+            <div class="form-grid">
+              <input id="linkDeckName" type="text" placeholder="Deck name (e.g. Royal Hogs AQ)" />
+              <select id="linkTowerSelect"></select>
+            </div>
+            <textarea id="deckLinkInput" rows="2" placeholder="Paste in-game Copy Deck link..."></textarea>
+            <button id="saveLinkDeckBtn" class="btn primary">Parse & Save</button>
+          </div>
+
+          <div id="subtab-manual" class="subtab-panel">
+            <div class="form-grid">
+              <input id="manualDeckName" type="text" placeholder="Deck name (e.g. Log Bait)" />
+              <select id="manualTowerSelect"></select>
+            </div>
+            <div class="manual-picker">
+              <input id="manualCardFilter" type="text" placeholder="Filter cards to add (first 3 selected = Evo/Hero slots)..." />
+              <div id="manualSelectedBar" class="selected-pills"></div>
+              <div id="manualCardOptions" class="card-picker-grid"></div>
+            </div>
+            <button id="saveManualDeckBtn" class="btn primary">Save Deck (0/8)</button>
+          </div>
+
+          <div id="subtab-recent" class="subtab-panel">
+            <div id="recentDecksContainer" class="card-stack"></div>
+          </div>
+        </details>
+
+        <h3 class="sub-heading">Saved Decks</h3>
+        <div id="savedDecksContainer" class="card-stack"></div>
+      </section>
+
+      <!-- Tab 4 -->
+      <section id="tab-nextdeck" class="tab-panel">
+        <div class="panel-header">
+          <h2>Next Deck Recommendations (Top 5)</h2>
+          <p class="muted">Ranked by Potential Avg Level, Lv.16 copy cost, overlap, and Slot 1-3 Evo/Hero readiness. Off-meta core cards are automatically adapted.</p>
+        </div>
+        <details class="rules-box">
+          <summary>Scoring Rules</summary>
+          <ul>
+            <li><strong>Base Score (No Evo/Hero Penalty)</strong>: (Avg Potential Level / 16) x 45 + Shared Cards x 3.5 + Max Single-Deck Overlap x 1.5 + Meta Strength - Copy Shortage Penalty (0 to -28).</li>
+            <li><strong>Evo / Hero Penalty (Slots 1-3 Only)</strong>: Missing Core Evo -8 (-2 if unlockable with shards); Missing Core Hero -8.</li>
+            <li><strong>Total Score</strong> = Base Score - Evo/Hero Penalty.</li>
+          </ul>
+        </details>
+
+        <div class="core-controls">
+          <div class="core-picker-wrap">
+            <label for="coreCardSelect">Target Core Card(s) (optional, up to 3)</label>
+            <div class="core-input-row">
+              <select id="coreCardSelect"></select>
+              <button id="addCoreBtn" class="btn secondary">Add Core</button>
+              <button id="clearCoreBtn" class="btn secondary">Clear</button>
+            </div>
+            <div id="selectedCoresBar" class="selected-pills"></div>
+          </div>
+          <label class="toggle-row">
+            <input id="ignoreSpecialToggle" type="checkbox" />
+            <span>Sort without Evo/Hero Penalty</span>
+          </label>
+        </div>
+
+        <div id="coreNotice" class="banner info hidden"></div>
+        <div id="coreSupportContainer"></div>
+        <div id="nextDecksContainer" class="card-stack"></div>
+      </section>
+
+      <footer class="footer">
+        This content is not affiliated with, endorsed, sponsored, or specifically approved by Supercell and Supercell is not responsible for it.
+      </footer>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
