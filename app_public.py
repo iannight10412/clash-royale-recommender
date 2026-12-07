@@ -10,7 +10,10 @@ Differences from local app.py:
 from __future__ import annotations
 
 import json
+import threading
+import time
 import uuid
+from collections import deque
 from datetime import datetime
 from typing import Any
 
@@ -50,6 +53,87 @@ st.set_page_config(
 )
 
 
+IP_MAX_REQUESTS = 10
+IP_WINDOW_SECONDS = 600  # 10 minutes
+GLOBAL_MAX_REQUESTS = 60
+GLOBAL_WINDOW_SECONDS = 600  # 10 minutes
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe per-IP + global sliding-window rate limiter for upstream API calls."""
+
+    def __init__(
+        self,
+        ip_limit: int = IP_MAX_REQUESTS,
+        ip_window: int = IP_WINDOW_SECONDS,
+        global_limit: int = GLOBAL_MAX_REQUESTS,
+        global_window: int = GLOBAL_WINDOW_SECONDS,
+    ) -> None:
+        self.ip_limit = ip_limit
+        self.ip_window = ip_window
+        self.global_limit = global_limit
+        self.global_window = global_window
+        self._lock = threading.Lock()
+        self._ip_hits: dict[str, deque[float]] = {}
+        self._global_hits: deque[float] = deque()
+
+    def _prune(self, dq: deque[float], cutoff: float) -> None:
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+
+    def check_and_record(self, client_key: str) -> tuple[bool, int, str]:
+        """Return (allowed, retry_after_seconds, reason)."""
+        now = time.monotonic()
+        with self._lock:
+            self._prune(self._global_hits, now - self.global_window)
+            if len(self._global_hits) >= self.global_limit:
+                retry = max(1, int(self._global_hits[0] + self.global_window - now))
+                return False, retry, "Global API rate limit reached. Please try again later."
+
+            ip_dq = self._ip_hits.setdefault(client_key, deque())
+            self._prune(ip_dq, now - self.ip_window)
+            if len(ip_dq) >= self.ip_limit:
+                retry = max(1, int(ip_dq[0] + self.ip_window - now))
+                return (
+                    False,
+                    retry,
+                    f"IP rate limit reached (max {self.ip_limit} new player lookups per {self.ip_window // 60} min).",
+                )
+
+            ip_dq.append(now)
+            self._global_hits.append(now)
+            return True, 0, ""
+
+
+@st.cache_resource(show_spinner=False)
+def get_rate_limiter() -> SlidingWindowRateLimiter:
+    return SlidingWindowRateLimiter()
+
+
+def get_client_ip_key() -> str:
+    """Extract visitor IP from Streamlit proxy headers, falling back to a session key."""
+    try:
+        headers = st.context.headers
+        if headers:
+            xff = headers.get("X-Forwarded-For") or headers.get("x-forwarded-for")
+            if xff:
+                return xff.split(",")[0].strip()
+            real_ip = headers.get("X-Real-Ip") or headers.get("x-real-ip")
+            if real_ip:
+                return real_ip.strip()
+    except Exception:
+        pass
+    try:
+        ip_addr = getattr(st.context, "ip_address", None)
+        if ip_addr:
+            return str(ip_addr)
+    except Exception:
+        pass
+    if "_anon_client_key" not in st.session_state:
+        st.session_state["_anon_client_key"] = f"session:{uuid.uuid4().hex[:12]}"
+    return st.session_state["_anon_client_key"]
+
+
 @st.cache_resource(show_spinner=False)
 def get_api_client() -> ClashRoyaleClient:
     token = None
@@ -67,6 +151,17 @@ def cached_get_cards() -> dict[int, dict[str, Any]]:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def cached_get_player_and_battlelog(player_tag: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Fetch player + battlelog with 5-minute shared cache and per-IP/global rate limiting.
+
+    Because this runs inside @st.cache_data, cached tags do NOT consume rate-limit quota.
+    """
+    client_key = get_client_ip_key()
+    allowed, retry_after, reason = get_rate_limiter().check_and_record(client_key)
+    if not allowed:
+        raise ClashRoyaleAPIError(
+            f"{reason} Please wait {retry_after} seconds before querying a new tag.",
+            status_code=429,
+        )
     client = get_api_client()
     return client.get_player(player_tag), client.get_battlelog(player_tag)
 
@@ -173,7 +268,7 @@ def main() -> None:
             placeholder="#2LC009JJ0",
             help="Enter any Clash Royale player tag (with or without #).",
         )
-        reload_player = st.button("Load / Refresh Player", type="primary", width="stretch")
+        st.button("Load Player", type="primary", width="stretch")
 
         st.divider()
         use_level_dependency = st.toggle(
@@ -216,9 +311,6 @@ def main() -> None:
     except ValueError as exc:
         st.error(str(exc))
         st.stop()
-
-    if reload_player:
-        cached_get_player_and_battlelog.clear()
 
     try:
         with st.spinner(f"Loading data for {player_tag}..."):
