@@ -47,27 +47,27 @@ def save_level_impact(data: dict[str, Any], filepath: Path = DEFAULT_LEVEL_IMPAC
 
 def _discover_mid_ladder_player_tags(
     client: ClashRoyaleClient,
-    target_players: int = 80,
-    min_trophies: int = 5500,
-    max_trophies: int = 12500,
+    target_players: int = 100,
+    min_trophies: int = 9000,
+    max_trophies: int = 14500,
     request_delay: float = 0.12,
 ) -> list[str]:
-    """Discover active mid-ladder player tags by sampling active clans."""
+    """Discover active upper-mid / near-top ladder players where Meta cards & level gaps coexist."""
     tags: list[str] = []
     seen: set[str] = set()
 
-    # Search active mid-tier clans across a few common query prefixes
-    queries = ["royale", "clash", "king", "dragon", "elite", "nova"]
+    # Search active higher-score clans to find 9,000-14,500 trophy players using Meta decks
+    queries = ["royale", "clash", "king", "dragon", "elite", "nova", "pro", "legend"]
     clan_tags: list[str] = []
     seen_clans: set[str] = set()
 
     for q in queries:
-        if len(clan_tags) >= 20:
+        if len(clan_tags) >= 24:
             break
         try:
             data = client._get(
                 "/clans",
-                params={"name": q, "minMembers": 35, "minScore": 25000, "limit": 10},
+                params={"name": q, "minMembers": 35, "minScore": 45000, "limit": 10},
             )
             for clan in data.get("items", []):
                 ctag = clan.get("tag")
@@ -261,7 +261,7 @@ def fetch_and_save_level_impact(
 
 if __name__ == "__main__":
     c = ClashRoyaleClient()
-    result = fetch_and_save_level_impact(c, target_players=80, request_delay=0.12)
+    result = fetch_and_save_level_impact(c, target_players=100, request_delay=0.12)
     print(
         f"Done! players={result['players_sampled']}, battles={result['battles_analyzed']}, "
         f"level_diff_battles={result['level_diff_battles']}, cards_estimated={result['cards_estimated']}"

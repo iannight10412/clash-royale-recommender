@@ -184,22 +184,26 @@ HIGH_LEVEL_DEPENDENCY_CARDS: set[str] = {
 }
 
 LOW_LEVEL_DEPENDENCY_CARDS: set[str] = {
-    # 1-elixir cycle / distraction / utility spells where mechanics matter more than stats
+    # Pure cycle / distraction / utility spells where mechanics matter far more than stats (0.65)
     "Skeletons",
-    "Ice Spirit",
-    "Electro Spirit",
-    "Fire Spirit",
-    "Heal Spirit",
     "Tornado",
     "Freeze",
     "Rage",
     "Clone",
     "Tombstone",
     "Skeleton Army",
-    "Bats",
-    "Ice Golem",
-    "Guards",
     "Elixir Collector",
+}
+
+MODERATE_LOW_LEVEL_DEPENDENCY_CARDS: dict[str, float] = {
+    # Low-cost cards with real -1 level tower/kill breakpoints (0.82 - 0.85)
+    "Ice Spirit": 0.85,      # -1 lv dies to equal-level Princess Tower before jumping
+    "Fire Spirit": 0.82,     # -1 lv fails to connect to equal-level Princess Tower
+    "Electro Spirit": 0.82,  # -1 lv fails to connect to equal-level Princess Tower
+    "Heal Spirit": 0.80,
+    "Bats": 0.82,            # -1 lv takes 2 hits vs equal-level Skeletons/Bats
+    "Ice Golem": 0.82,       # -1 lv death nova fails to kill equal-level Skeletons/Bats
+    "Guards": 0.85,          # Shield survives any single hit regardless of level
 }
 
 LEVEL_DEP_CONFIG: dict[str, dict[str, Any]] = {
@@ -290,6 +294,8 @@ def get_level_dependency(
     # Step 1: Base prior by card archetype
     if card_name in LOW_LEVEL_DEPENDENCY_CARDS:
         base_prior = 0.65
+    elif card_name in MODERATE_LOW_LEVEL_DEPENDENCY_CARDS:
+        base_prior = MODERATE_LOW_LEVEL_DEPENDENCY_CARDS[card_name]
     elif card_name in HIGH_LEVEL_DEPENDENCY_CARDS:
         base_prior = 1.14
     else:
