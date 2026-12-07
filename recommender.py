@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from level_impact_fetcher import load_level_impact
+
 RARITY_ORDER = ["common", "rare", "epic", "legendary", "champion"]
 
 RARITY_LABELS_ZH: dict[str, str] = {
@@ -219,18 +221,126 @@ LEVEL_DEP_CONFIG: dict[str, dict[str, Any]] = {
 }
 
 
-def get_level_dependency(card_name: str) -> dict[str, Any]:
-    """Return level-dependency tier, multiplier, badge, and explanation for a card."""
+# Critical -1 level interaction breakpoints: card -> list of (meta_counterpart_name, weight)
+# When counterparts have high current Meta usage, -1 level becomes significantly more punishing.
+CRITICAL_BREAKPOINTS: dict[str, list[tuple[str, float]]] = {
+    # Troops that get one-shot by equal-level Fireball / Poison when -1 level
+    "Musketeer": [("Fireball", 0.45), ("Poison", 0.30)],
+    "Wizard": [("Fireball", 0.45), ("Poison", 0.30)],
+    "Ice Wizard": [("Fireball", 0.45), ("Poison", 0.25)],
+    "Electro Wizard": [("Fireball", 0.45), ("Poison", 0.30)],
+    "Mother Witch": [("Fireball", 0.45), ("Poison", 0.30)],
+    "Flying Machine": [("Fireball", 0.45), ("Arrows", 0.25)],
+    "Zappies": [("Fireball", 0.45), ("Arrows", 0.25)],
+    "Magic Archer": [("Fireball", 0.40), ("Arrows", 0.25)],
+    "Furnace": [("Fireball", 0.35), ("Poison", 0.30)],
+    "Little Prince": [("Fireball", 0.40), ("Poison", 0.35)],
+    "Archer Queen": [("Lightning", 0.45), ("Fireball", 0.25)],
+    # Small/medium spells with strict kill thresholds
+    "The Log": [("Princess", 0.45), ("Dart Goblin", 0.45), ("Goblin Barrel", 0.35), ("Goblin Gang", 0.30)],
+    "Barbarian Barrel": [("Princess", 0.40), ("Dart Goblin", 0.40), ("Goblin Barrel", 0.35), ("Goblin Gang", 0.30)],
+    "Zap": [("Goblin Barrel", 0.45), ("Goblin Gang", 0.40), ("Goblins", 0.35), ("Bats", 0.25), ("Skeletons", 0.20)],
+    "Giant Snowball": [("Goblin Barrel", 0.35), ("Goblin Gang", 0.35), ("Bats", 0.25), ("Minions", 0.25)],
+    "Arrows": [("Firecracker", 0.45), ("Archers", 0.40), ("Guards", 0.35), ("Princess", 0.30), ("Dart Goblin", 0.30), ("Minions", 0.25)],
+    "Fireball": [("Musketeer", 0.40), ("Ice Wizard", 0.40), ("Electro Wizard", 0.40), ("Wizard", 0.35), ("Mother Witch", 0.35), ("Flying Machine", 0.35), ("Barbarians", 0.30)],
+    "Poison": [("Musketeer", 0.35), ("Electro Wizard", 0.35), ("Little Prince", 0.35), ("Furnace", 0.30), ("Graveyard", 0.25)],
+    "Lightning": [("Archer Queen", 0.40), ("Witch", 0.35), ("Electro Wizard", 0.30), ("Inferno Tower", 0.30)],
+    # Swarm / fragile ranged units punished by small spells when -1 level
+    "Goblin Barrel": [("Zap", 0.45), ("Giant Snowball", 0.40), ("The Log", 0.30), ("Barbarian Barrel", 0.30)],
+    "Goblin Gang": [("Zap", 0.45), ("Giant Snowball", 0.35), ("The Log", 0.25)],
+    "Princess": [("The Log", 0.35), ("Arrows", 0.35), ("Barbarian Barrel", 0.35)],
+    "Dart Goblin": [("The Log", 0.35), ("Arrows", 0.35), ("Barbarian Barrel", 0.35)],
+    "Firecracker": [("Arrows", 0.45), ("The Log", 0.30)],
+    "Archers": [("Arrows", 0.45), ("The Log", 0.25)],
+}
+
+
+def compute_meta_card_usage_rates(
+    meta_data: dict[str, Any] | None,
+    card_catalog: dict[int, dict[str, Any]],
+) -> dict[str, float]:
+    """Calculate each card's appearance rate across cached Meta decks (weighted by usage_count)."""
+    decks = (meta_data or {}).get("decks", [])
+    if not decks:
+        return {}
+    total_weight = sum(max(1, int(d.get("usage_count", 1))) for d in decks)
+    if total_weight <= 0:
+        return {}
+    weighted_hits: dict[str, float] = {}
+    for d in decks:
+        w = max(1, int(d.get("usage_count", 1)))
+        for cid in set(d.get("card_ids", [])):
+            name = (card_catalog.get(int(cid)) or {}).get("name")
+            if name:
+                weighted_hits[name] = weighted_hits.get(name, 0.0) + w
+    return {name: hits / total_weight for name, hits in weighted_hits.items()}
+
+
+def get_level_dependency(
+    card_name: str,
+    meta_usage_by_name: dict[str, float] | None = None,
+    level_impact_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute hybrid dynamic level-dependency multiplier.
+
+    Combines:
+      1. Live Meta Breakpoint weighting (critical -1 lv interactions weighted by current Meta usage)
+      2. Mid-ladder empirical win-rate sensitivity from level_impact.json (via Empirical Bayes shrinkage)
+    """
+    # Step 1: Base prior by card archetype
     if card_name in LOW_LEVEL_DEPENDENCY_CARDS:
-        tier = "low"
+        base_prior = 0.65
     elif card_name in HIGH_LEVEL_DEPENDENCY_CARDS:
+        base_prior = 1.14
+    else:
+        base_prior = 1.00
+
+    # Step 2: Live Meta breakpoint adjustment
+    bp_boost = 0.0
+    active_bps: list[str] = []
+    if meta_usage_by_name and card_name in CRITICAL_BREAKPOINTS:
+        for counterpart, weight in CRITICAL_BREAKPOINTS[card_name]:
+            rate = meta_usage_by_name.get(counterpart, 0.0)
+            if rate >= 0.03:
+                bp_boost += rate * weight
+                active_bps.append(f"{counterpart} {int(round(rate * 100))}%")
+    meta_mult = max(0.62, min(1.32, base_prior + min(0.18, bp_boost)))
+
+    # Step 3: Blend with mid-ladder empirical data if available
+    emp_entry = ((level_impact_data or {}).get("cards") or {}).get(card_name)
+    empirical_mult: float | None = None
+    empirical_samples = 0
+    confidence = 0.0
+    source = "meta_dynamic"
+
+    if emp_entry:
+        empirical_mult = float(emp_entry.get("empirical_multiplier", meta_mult))
+        confidence = float(emp_entry.get("confidence", 0.0))
+        empirical_samples = int(emp_entry.get("under_games", 0)) + int(emp_entry.get("over_games", 0))
+        final_mult = ((1.0 - confidence) * meta_mult) + (confidence * empirical_mult)
+        source = "hybrid"
+    else:
+        final_mult = meta_mult
+
+    final_mult = round(max(0.62, min(1.35, final_mult)), 2)
+
+    if final_mult >= 1.12:
         tier = "high"
+    elif final_mult <= 0.82:
+        tier = "low"
     else:
         tier = "medium"
+
     cfg = LEVEL_DEP_CONFIG[tier]
     return {
         "tier": tier,
-        "multiplier": cfg["multiplier"],
+        "multiplier": final_mult,
+        "meta_multiplier": round(meta_mult, 2),
+        "empirical_multiplier": round(empirical_mult, 2) if empirical_mult is not None else None,
+        "empirical_samples": empirical_samples,
+        "empirical_confidence": round(confidence, 2),
+        "source": source,
+        "active_breakpoints": active_bps[:3],
         "badge": cfg["badge"],
         "desc": cfg["desc"],
     }
@@ -371,6 +481,9 @@ def build_card_metrics(
         for cid in set(mdeck.get("card_ids", [])):
             meta_deck_counter[int(cid)] += 1
 
+    meta_usage_by_name = compute_meta_card_usage_rates(meta_data, card_catalog)
+    level_impact_data = load_level_impact()
+
     player_cards = player_data.get("cards_by_id", {})
     metrics: dict[int, dict[str, Any]] = {}
 
@@ -419,7 +532,11 @@ def build_card_metrics(
         base_value = my_deck_score + battlelog_score + meta_score + special_bonus
 
         card_name = pcard.get("name") or catalog_entry.get("name", f"Card {cid}")
-        level_dep = get_level_dependency(card_name)
+        level_dep = get_level_dependency(
+            card_name,
+            meta_usage_by_name=meta_usage_by_name,
+            level_impact_data=level_impact_data,
+        )
 
         metrics[cid] = {
             "id": cid,
@@ -444,6 +561,9 @@ def build_card_metrics(
             "status_label": status_label,
             "level_dep_tier": level_dep["tier"],
             "level_dep_multiplier": level_dep["multiplier"],
+            "level_dep_source": level_dep["source"],
+            "level_dep_breakpoints": level_dep["active_breakpoints"],
+            "level_dep_empirical_samples": level_dep["empirical_samples"],
             "level_dep_badge": level_dep["badge"],
             "level_dep_desc": level_dep["desc"],
             "has_evolution": has_evo,
@@ -472,8 +592,11 @@ def build_card_metrics(
 
 
 def _build_reason_text(item: dict[str, Any], include_status: bool = True) -> str:
-    """Compose a concise English recommendation note."""
-    parts: list[str] = [f"{item['level_dep_badge']} ({item['level_dep_desc']})"]
+    """Compose a concise English recommendation note with dynamic level-dependency coefficient."""
+    mult = item.get("level_dep_multiplier", 1.0)
+    bps = item.get("level_dep_breakpoints") or []
+    bp_str = f"; Meta breakpoints: {', '.join(bps)}" if bps else ""
+    parts: list[str] = [f"{item['level_dep_badge']} (x{mult:.2f}{bp_str})"]
     if item["meta_deck_count"] > 0:
         parts.append(f"In {item['meta_deck_count']} Top-50 Meta decks")
     if item["has_evolution"]:

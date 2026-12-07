@@ -97,7 +97,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "t1_rules": """
 - **Base Score**: Saved Decks x `45` + Recent Battle Usage Rate x `25` + Top-50 Meta Count x `6.5` (cap `45`) + Evo/Hero `+4` each.
 - **Potential Level Adjustment**: `(16 - Potential Level) x 2.5` if actively used; `-4` per level already upgradeable now; cards capped to Lv.16 multiplied by `0.25`.
-- **Level Dependency**: High `x1.20`, Medium `x1.00`, Low `x0.65` (sidebar toggle).
+- **Dynamic Level Dependency (Sidebar Toggle)**: Combines live Meta `-1 level` interaction breakpoints (`0.62`–`1.32`) with mid-ladder empirical win-rate sensitivity (`level_impact.json`) via Empirical Bayes shrinkage (`0.62`–`1.35`).
 """,
         "all_maxed": "All owned cards are maxed (Lv.16).",
         "status_filter": "Status Filter",
@@ -275,7 +275,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "t1_rules": """
 - **基礎分數**：自訂牌組數 × `45` ＋ 近期對戰使用率 × `25` ＋ 熱門環境出現套數 × `6.5`（上限 `45`）＋ 覺醒／英雄各 `+4`。
 - **卡量可達等級補正**：低等補強加權 `(16 - 卡量可達等級) × 2.5`；現有張數每多夠升 1 級扣 `4` 分；張數已夠升滿 Lv.16 乘以 `0.25` 並排至後方。
-- **吃等程度係數（左側欄可開關）**：高吃等 `× 1.20`、一般 `× 1.00`、低吃等 `× 0.65`。
+- **動態吃等係數（左側欄可開關）**：結合「當季 Meta 關鍵 `-1` 級斷點出場率」與「中段天梯實戰等級差勝率迴歸（`level_impact.json`，貝氏收縮平滑）」，每張卡動態落在 `×0.62` ～ `×1.35`。
 """,
         "all_maxed": "目前持有的卡牌皆已滿級（Lv.16）。",
         "status_filter": "狀態篩選",
@@ -458,10 +458,13 @@ def format_card_status(item: dict[str, Any], lang: str) -> str:
 
 def format_card_reason(item: dict[str, Any], lang: str) -> str:
     tier = item.get("level_dep_tier", "medium")
-    badge, desc = LEVEL_DEP_TEXT.get(lang, LEVEL_DEP_TEXT["en"]).get(tier, ("", ""))
+    mult = float(item.get("level_dep_multiplier", 1.0))
+    bps = item.get("level_dep_breakpoints") or []
+    badge, _desc = LEVEL_DEP_TEXT.get(lang, LEVEL_DEP_TEXT["en"]).get(tier, ("", ""))
     parts: list[str] = []
     if lang == "zh":
-        parts.append(f"{badge}（{desc}）")
+        bp_str = f"，關鍵斷點：{'、'.join(bps)}" if bps else ""
+        parts.append(f"{badge}（×{mult:.2f}{bp_str}）")
         if item.get("meta_deck_count", 0) > 0:
             parts.append(f"出現於 {item['meta_deck_count']} 套前 50 名熱門牌組")
         if item.get("has_evolution"):
@@ -470,7 +473,8 @@ def format_card_reason(item: dict[str, Any], lang: str) -> str:
             parts.append("已解鎖英雄")
         return "；".join(parts)
 
-    parts.append(f"{badge} ({desc})")
+    bp_str = f"; Meta breakpoints: {', '.join(bps)}" if bps else ""
+    parts.append(f"{badge} (x{mult:.2f}{bp_str})")
     if item.get("meta_deck_count", 0) > 0:
         parts.append(f"In {item['meta_deck_count']} Top-50 Meta decks")
     if item.get("has_evolution"):

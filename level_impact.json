@@ -1,0 +1,721 @@
+{
+  "updated_at": "2026-12-07T06:22:08+00:00",
+  "players_sampled": 80,
+  "battles_analyzed": 798,
+  "level_diff_battles": 798,
+  "cards_estimated": 89,
+  "cards": {
+    "Archer Queen": {
+      "empirical_multiplier": 0.755,
+      "delta_wr": -0.0417,
+      "under_games": 8,
+      "over_games": 3,
+      "even_games": 21,
+      "confidence": 0.318
+    },
+    "Archers": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.2348,
+      "under_games": 8,
+      "over_games": 50,
+      "even_games": 49,
+      "confidence": 0.444
+    },
+    "Arrows": {
+      "empirical_multiplier": 0.76,
+      "delta_wr": -0.04,
+      "under_games": 129,
+      "over_games": 58,
+      "even_games": 195,
+      "confidence": 0.891
+    },
+    "Baby Dragon": {
+      "empirical_multiplier": 0.729,
+      "delta_wr": -0.0502,
+      "under_games": 46,
+      "over_games": 46,
+      "even_games": 77,
+      "confidence": 0.821
+    },
+    "Balloon": {
+      "empirical_multiplier": 1.334,
+      "delta_wr": 0.1513,
+      "under_games": 17,
+      "over_games": 86,
+      "even_games": 33,
+      "confidence": 0.63
+    },
+    "Bandit": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.0784,
+      "under_games": 21,
+      "over_games": 19,
+      "even_games": 49,
+      "confidence": 0.663
+    },
+    "Barbarian Barrel": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1415,
+      "under_games": 18,
+      "over_games": 39,
+      "even_games": 76,
+      "confidence": 0.643
+    },
+    "Barbarians": {
+      "empirical_multiplier": 0.85,
+      "delta_wr": -0.01,
+      "under_games": 5,
+      "over_games": 49,
+      "even_games": 51,
+      "confidence": 0.333
+    },
+    "Bats": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.0916,
+      "under_games": 64,
+      "over_games": 11,
+      "even_games": 63,
+      "confidence": 0.739
+    },
+    "Battle Healer": {
+      "empirical_multiplier": 0.797,
+      "delta_wr": -0.0278,
+      "under_games": 9,
+      "over_games": 3,
+      "even_games": 21,
+      "confidence": 0.333
+    },
+    "Battle Ram": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.2873,
+      "under_games": 10,
+      "over_games": 24,
+      "even_games": 39,
+      "confidence": 0.5
+    },
+    "Berserker": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1588,
+      "under_games": 34,
+      "over_games": 1,
+      "even_games": 14,
+      "confidence": 0.348
+    },
+    "Bomb Tower": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.5649,
+      "under_games": 33,
+      "over_games": 3,
+      "even_games": 11,
+      "confidence": 0.362
+    },
+    "Bomber": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1958,
+      "under_games": 7,
+      "over_games": 6,
+      "even_games": 48,
+      "confidence": 0.388
+    },
+    "Boss Bandit": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1757,
+      "under_games": 25,
+      "over_games": 6,
+      "even_games": 40,
+      "confidence": 0.552
+    },
+    "Bowler": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1778,
+      "under_games": 5,
+      "over_games": 14,
+      "even_games": 31,
+      "confidence": 0.333
+    },
+    "Cannon": {
+      "empirical_multiplier": 0.762,
+      "delta_wr": -0.0393,
+      "under_games": 20,
+      "over_games": 22,
+      "even_games": 90,
+      "confidence": 0.667
+    },
+    "Clone": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.2273,
+      "under_games": 12,
+      "over_games": 1,
+      "even_games": 32,
+      "confidence": 0.318
+    },
+    "Dark Prince": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.2143,
+      "under_games": 7,
+      "over_games": 17,
+      "even_games": 37,
+      "confidence": 0.412
+    },
+    "Dart Goblin": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1729,
+      "under_games": 66,
+      "over_games": 53,
+      "even_games": 92,
+      "confidence": 0.851
+    },
+    "Electro Dragon": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1727,
+      "under_games": 5,
+      "over_games": 1,
+      "even_games": 21,
+      "confidence": 0.189
+    },
+    "Electro Giant": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.3762,
+      "under_games": 6,
+      "over_games": 3,
+      "even_games": 32,
+      "confidence": 0.286
+    },
+    "Electro Spirit": {
+      "empirical_multiplier": 1.095,
+      "delta_wr": 0.0718,
+      "under_games": 24,
+      "over_games": 5,
+      "even_games": 42,
+      "confidence": 0.531
+    },
+    "Electro Wizard": {
+      "empirical_multiplier": 0.939,
+      "delta_wr": 0.0198,
+      "under_games": 107,
+      "over_games": 45,
+      "even_games": 120,
+      "confidence": 0.868
+    },
+    "Elite Barbarians": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1894,
+      "under_games": 6,
+      "over_games": 47,
+      "even_games": 85,
+      "confidence": 0.375
+    },
+    "Executioner": {
+      "empirical_multiplier": 0.751,
+      "delta_wr": -0.0429,
+      "under_games": 5,
+      "over_games": 17,
+      "even_games": 53,
+      "confidence": 0.333
+    },
+    "Fire Spirit": {
+      "empirical_multiplier": 0.847,
+      "delta_wr": -0.0111,
+      "under_games": 5,
+      "over_games": 1,
+      "even_games": 17,
+      "confidence": 0.189
+    },
+    "Fireball": {
+      "empirical_multiplier": 0.997,
+      "delta_wr": 0.0389,
+      "under_games": 85,
+      "over_games": 39,
+      "even_games": 184,
+      "confidence": 0.845
+    },
+    "Firecracker": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1381,
+      "under_games": 83,
+      "over_games": 76,
+      "even_games": 189,
+      "confidence": 0.887
+    },
+    "Fisherman": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.5043,
+      "under_games": 13,
+      "over_games": 0,
+      "even_games": 9,
+      "confidence": 0.231
+    },
+    "Freeze": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1591,
+      "under_games": 12,
+      "over_games": 4,
+      "even_games": 40,
+      "confidence": 0.4
+    },
+    "Furnace": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.2681,
+      "under_games": 5,
+      "over_games": 5,
+      "even_games": 42,
+      "confidence": 0.333
+    },
+    "Giant Skeleton": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1067,
+      "under_games": 25,
+      "over_games": 8,
+      "even_games": 25,
+      "confidence": 0.577
+    },
+    "Giant Snowball": {
+      "empirical_multiplier": 1.005,
+      "delta_wr": 0.0417,
+      "under_games": 8,
+      "over_games": 5,
+      "even_games": 55,
+      "confidence": 0.375
+    },
+    "Goblin Barrel": {
+      "empirical_multiplier": 1.012,
+      "delta_wr": 0.0441,
+      "under_games": 31,
+      "over_games": 164,
+      "even_games": 143,
+      "confidence": 0.756
+    },
+    "Goblin Cage": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.3106,
+      "under_games": 6,
+      "over_games": 29,
+      "even_games": 15,
+      "confidence": 0.375
+    },
+    "Goblin Curse": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.4545,
+      "under_games": 7,
+      "over_games": 2,
+      "even_games": 42,
+      "confidence": 0.268
+    },
+    "Goblin Gang": {
+      "empirical_multiplier": 0.817,
+      "delta_wr": -0.0212,
+      "under_games": 65,
+      "over_games": 63,
+      "even_games": 97,
+      "confidence": 0.864
+    },
+    "Goblins": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.4167,
+      "under_games": 6,
+      "over_games": 4,
+      "even_games": 20,
+      "confidence": 0.318
+    },
+    "Golden Knight": {
+      "empirical_multiplier": 0.889,
+      "delta_wr": 0.0029,
+      "under_games": 11,
+      "over_games": 10,
+      "even_games": 84,
+      "confidence": 0.508
+    },
+    "Guards": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.0788,
+      "under_games": 15,
+      "over_games": 31,
+      "even_games": 46,
+      "confidence": 0.6
+    },
+    "Heal Spirit": {
+      "empirical_multiplier": 0.735,
+      "delta_wr": -0.0483,
+      "under_games": 32,
+      "over_games": 2,
+      "even_games": 9,
+      "confidence": 0.302
+    },
+    "Hog Rider": {
+      "empirical_multiplier": 0.801,
+      "delta_wr": -0.0262,
+      "under_games": 73,
+      "over_games": 158,
+      "even_games": 233,
+      "confidence": 0.88
+    },
+    "Hunter": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.0806,
+      "under_games": 6,
+      "over_games": 3,
+      "even_games": 28,
+      "confidence": 0.286
+    },
+    "Ice Golem": {
+      "empirical_multiplier": 1.198,
+      "delta_wr": 0.1059,
+      "under_games": 39,
+      "over_games": 6,
+      "even_games": 25,
+      "confidence": 0.552
+    },
+    "Ice Spirit": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1841,
+      "under_games": 70,
+      "over_games": 5,
+      "even_games": 67,
+      "confidence": 0.72
+    },
+    "Ice Wizard": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.2319,
+      "under_games": 66,
+      "over_games": 1,
+      "even_games": 22,
+      "confidence": 0.444
+    },
+    "Inferno Dragon": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1622,
+      "under_games": 18,
+      "over_games": 4,
+      "even_games": 46,
+      "confidence": 0.464
+    },
+    "Inferno Tower": {
+      "empirical_multiplier": 0.854,
+      "delta_wr": -0.0085,
+      "under_games": 34,
+      "over_games": 33,
+      "even_games": 36,
+      "confidence": 0.769
+    },
+    "Knight": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1831,
+      "under_games": 25,
+      "over_games": 144,
+      "even_games": 187,
+      "confidence": 0.714
+    },
+    "Little Prince": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.2455,
+      "under_games": 11,
+      "over_games": 1,
+      "even_games": 9,
+      "confidence": 0.268
+    },
+    "Lumberjack": {
+      "empirical_multiplier": 0.679,
+      "delta_wr": -0.0669,
+      "under_games": 93,
+      "over_games": 11,
+      "even_games": 58,
+      "confidence": 0.727
+    },
+    "Magic Archer": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1528,
+      "under_games": 16,
+      "over_games": 46,
+      "even_games": 26,
+      "confidence": 0.615
+    },
+    "Mega Knight": {
+      "empirical_multiplier": 1.049,
+      "delta_wr": 0.0563,
+      "under_games": 33,
+      "over_games": 88,
+      "even_games": 227,
+      "confidence": 0.767
+    },
+    "Mighty Miner": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.3333,
+      "under_games": 9,
+      "over_games": 0,
+      "even_games": 9,
+      "confidence": 0.231
+    },
+    "Mini P.E.K.K.A": {
+      "empirical_multiplier": 0.776,
+      "delta_wr": -0.0346,
+      "under_games": 33,
+      "over_games": 81,
+      "even_games": 174,
+      "confidence": 0.767
+    },
+    "Minion Horde": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1671,
+      "under_games": 5,
+      "over_games": 34,
+      "even_games": 45,
+      "confidence": 0.333
+    },
+    "Minions": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.2034,
+      "under_games": 22,
+      "over_games": 31,
+      "even_games": 66,
+      "confidence": 0.688
+    },
+    "Mortar": {
+      "empirical_multiplier": 0.705,
+      "delta_wr": -0.0583,
+      "under_games": 5,
+      "over_games": 7,
+      "even_games": 17,
+      "confidence": 0.333
+    },
+    "Mother Witch": {
+      "empirical_multiplier": 1.169,
+      "delta_wr": 0.0963,
+      "under_games": 5,
+      "over_games": 5,
+      "even_games": 22,
+      "confidence": 0.333
+    },
+    "Musketeer": {
+      "empirical_multiplier": 0.88,
+      "delta_wr": 0.0,
+      "under_games": 14,
+      "over_games": 22,
+      "even_games": 84,
+      "confidence": 0.583
+    },
+    "Poison": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1944,
+      "under_games": 12,
+      "over_games": 33,
+      "even_games": 30,
+      "confidence": 0.545
+    },
+    "Prince": {
+      "empirical_multiplier": 0.9,
+      "delta_wr": 0.0067,
+      "under_games": 6,
+      "over_games": 29,
+      "even_games": 46,
+      "confidence": 0.375
+    },
+    "Princess": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1213,
+      "under_games": 82,
+      "over_games": 10,
+      "even_games": 81,
+      "confidence": 0.771
+    },
+    "Rage": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.2835,
+      "under_games": 41,
+      "over_games": 7,
+      "even_games": 33,
+      "confidence": 0.61
+    },
+    "Ram Rider": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1667,
+      "under_games": 16,
+      "over_games": 5,
+      "even_games": 19,
+      "confidence": 0.464
+    },
+    "Rocket": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.3084,
+      "under_games": 46,
+      "over_games": 5,
+      "even_games": 27,
+      "confidence": 0.552
+    },
+    "Ronin": {
+      "empirical_multiplier": 0.801,
+      "delta_wr": -0.0263,
+      "under_games": 64,
+      "over_games": 10,
+      "even_games": 28,
+      "confidence": 0.615
+    },
+    "Royal Delivery": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.3111,
+      "under_games": 15,
+      "over_games": 3,
+      "even_games": 24,
+      "confidence": 0.412
+    },
+    "Royal Ghost": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.3287,
+      "under_games": 11,
+      "over_games": 3,
+      "even_games": 23,
+      "confidence": 0.362
+    },
+    "Royal Hogs": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1697,
+      "under_games": 33,
+      "over_games": 12,
+      "even_games": 63,
+      "confidence": 0.655
+    },
+    "Skeleton Army": {
+      "empirical_multiplier": 1.08,
+      "delta_wr": 0.0667,
+      "under_games": 90,
+      "over_games": 82,
+      "even_games": 114,
+      "confidence": 0.894
+    },
+    "Skeleton Barrel": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.3114,
+      "under_games": 15,
+      "over_games": 12,
+      "even_games": 64,
+      "confidence": 0.565
+    },
+    "Skeleton Dragons": {
+      "empirical_multiplier": 1.255,
+      "delta_wr": 0.125,
+      "under_games": 8,
+      "over_games": 1,
+      "even_games": 11,
+      "confidence": 0.25
+    },
+    "Skeleton King": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.2613,
+      "under_games": 9,
+      "over_games": 2,
+      "even_games": 35,
+      "confidence": 0.302
+    },
+    "Skeletons": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.2016,
+      "under_games": 113,
+      "over_games": 11,
+      "even_games": 57,
+      "confidence": 0.725
+    },
+    "Sparky": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1734,
+      "under_games": 8,
+      "over_games": 4,
+      "even_games": 27,
+      "confidence": 0.348
+    },
+    "Spear Goblins": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.3083,
+      "under_games": 10,
+      "over_games": 0,
+      "even_games": 24,
+      "confidence": 0.25
+    },
+    "Spirit Empress": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.25,
+      "under_games": 10,
+      "over_games": 0,
+      "even_games": 8,
+      "confidence": 0.211
+    },
+    "Tesla": {
+      "empirical_multiplier": 0.969,
+      "delta_wr": 0.0297,
+      "under_games": 82,
+      "over_games": 17,
+      "even_games": 131,
+      "confidence": 0.795
+    },
+    "The Log": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.0934,
+      "under_games": 266,
+      "over_games": 44,
+      "even_games": 173,
+      "confidence": 0.897
+    },
+    "Tombstone": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.341,
+      "under_games": 5,
+      "over_games": 2,
+      "even_games": 59,
+      "confidence": 0.231
+    },
+    "Tornado": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.25,
+      "under_games": 6,
+      "over_games": 3,
+      "even_games": 29,
+      "confidence": 0.286
+    },
+    "Valkyrie": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.3732,
+      "under_games": 25,
+      "over_games": 187,
+      "even_games": 206,
+      "confidence": 0.714
+    },
+    "Vines": {
+      "empirical_multiplier": 0.966,
+      "delta_wr": 0.0286,
+      "under_games": 10,
+      "over_games": 1,
+      "even_games": 13,
+      "confidence": 0.286
+    },
+    "Wall Breakers": {
+      "empirical_multiplier": 1.35,
+      "delta_wr": 0.1763,
+      "under_games": 20,
+      "over_games": 22,
+      "even_games": 35,
+      "confidence": 0.667
+    },
+    "Witch": {
+      "empirical_multiplier": 1.1,
+      "delta_wr": 0.0733,
+      "under_games": 61,
+      "over_games": 257,
+      "even_games": 164,
+      "confidence": 0.859
+    },
+    "Wizard": {
+      "empirical_multiplier": 1.023,
+      "delta_wr": 0.0476,
+      "under_games": 22,
+      "over_games": 123,
+      "even_games": 131,
+      "confidence": 0.688
+    },
+    "Zap": {
+      "empirical_multiplier": 0.65,
+      "delta_wr": -0.1018,
+      "under_games": 53,
+      "over_games": 113,
+      "even_games": 140,
+      "confidence": 0.841
+    }
+  }
+}
