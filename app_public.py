@@ -51,6 +51,7 @@ from recommender import (
     build_card_metrics,
     compute_account_gold_summary,
     get_core_support_upgrade_recommendations,
+    get_evo_and_hero_investment_recommendations,
     get_next_meta_deck_recommendations,
     get_top_upgrade_priorities,
     get_wildcard_recommendations_by_rarity,
@@ -392,12 +393,13 @@ def main() -> None:
         tr(lang, "kpi_gold_max_sub", gold=f"{account_gold['gold_to_max']:,}"),
     )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
             tr(lang, "tab_collection"),
             tr(lang, "tab_wildcards"),
             tr(lang, "tab_mydecks"),
             tr(lang, "tab_nextdeck"),
+            tr(lang, "tab_evohub"),
         ]
     )
 
@@ -971,6 +973,112 @@ def main() -> None:
                                 }
                             )
                         st.dataframe(pd.DataFrame(df_rows), width="stretch", hide_index=True)
+
+    # =========================================================================
+    # Tab 5: Evolution & Hero Investment Advice (3-Slot Mutual Exclusion Aware)
+    # =========================================================================
+    with tab5:
+        st.subheader(tr(lang, "t5_title"))
+        st.caption(tr(lang, "t5_caption"))
+        with st.expander(tr(lang, "scoring_rules")):
+            st.markdown(tr(lang, "t5_rules"))
+
+        st.info(
+            tr(
+                lang,
+                "t5_shards_status",
+                shards=int(available_evo_shards),
+                unlockable=int(available_evo_shards) // 6,
+            )
+        )
+
+        evo_hero_recs = get_evo_and_hero_investment_recommendations(
+            player_data=player_data,
+            card_catalog=card_catalog,
+            card_metrics=card_metrics,
+            my_decks=my_decks,
+            meta_data=meta_data,
+            top_n=5,
+        )
+
+        def _render_special_list(items: list[dict[str, Any]], form: str) -> None:
+            if not items:
+                st.success(tr(lang, "t5_all_evos_done" if form == "evo" else "t5_all_heroes_done"))
+                return
+            other_word = (
+                ("英雄" if form == "evo" else "覺醒")
+                if lang == "zh"
+                else ("Hero" if form == "evo" else "Evolution")
+            )
+            for idx, item in enumerate(items, start=1):
+                with st.container(border=True):
+                    c_img, c_body = st.columns([0.9, 4.5])
+                    with c_img:
+                        if item["icon_url"]:
+                            st.image(item["icon_url"], width="stretch")
+                    with c_body:
+                        st.markdown(
+                            f"**#{idx} {item['name']}** | `{rarity_label(item['rarity'], lang)}` | "
+                            f"Lv.{item['actual_level']} (Pot. Lv.{item['potential_level']}) | "
+                            f"**{tr(lang, 't2_score', s=item['score'])}**"
+                        )
+                        st.caption(
+                            tr(
+                                lang,
+                                "t5_meta_line",
+                                usage=f"{item['meta_usage_rate'] * 100:.1f}",
+                                act=f"{item['activation_rate'] * 100:.0f}",
+                                form_u=item["meta_form_uses"],
+                                tot_u=item["meta_total_uses"],
+                            )
+                        )
+                        if item["form_win_rate"] is not None and item["normal_win_rate"] is not None:
+                            lift_pct = item["wr_lift"] * 100
+                            lift_str = f"{lift_pct:+.1f}%"
+                            st.caption(
+                                tr(
+                                    lang,
+                                    "t5_wr_compare",
+                                    with_wr=f"{item['form_win_rate'] * 100:.1f}",
+                                    norm_wr=f"{item['normal_win_rate'] * 100:.1f}",
+                                    lift=lift_str,
+                                )
+                            )
+                        elif item["form_win_rate"] is not None:
+                            st.caption(
+                                tr(lang, "t5_wr_form_only", with_wr=f"{item['form_win_rate'] * 100:.1f}")
+                            )
+                        else:
+                            st.caption(tr(lang, "t5_wr_no_data"))
+
+                        if item["has_other_form"]:
+                            st.error(tr(lang, "t5_warn_same_card", other=other_word))
+                        if item["open_slot_decks"] > 0:
+                            st.success(
+                                tr(
+                                    lang,
+                                    "t5_ok_open_slot",
+                                    bonus=item["open_slot_decks"] * 14,
+                                    n=item["open_slot_decks"],
+                                )
+                            )
+                        if item["crowded_slot_decks"] > 0:
+                            st.warning(
+                                tr(
+                                    lang,
+                                    "t5_warn_crowded",
+                                    pen=int(item["slot_crowd_penalty"]),
+                                    n=item["crowded_slot_decks"],
+                                )
+                            )
+
+        col_evo, col_hero = st.columns(2)
+        with col_evo:
+            st.markdown(f"#### {tr(lang, 't5_evo_heading')}")
+            _render_special_list(evo_hero_recs["evo"], "evo")
+        with col_hero:
+            st.markdown(f"#### {tr(lang, 't5_hero_heading')}")
+            _render_special_list(evo_hero_recs["hero"], "hero")
 
     st.divider()
     st.caption(tr(lang, "disclaimer"))

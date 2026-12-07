@@ -1428,3 +1428,206 @@ def get_core_support_upgrade_recommendations(
         reverse=True,
     )
     return rows[:top_n]
+
+
+def get_evo_and_hero_investment_recommendations(
+    player_data: dict[str, Any],
+    card_catalog: dict[int, dict[str, Any]],
+    card_metrics: dict[int, dict[str, Any]],
+    my_decks: list[dict[str, Any]],
+    meta_data: dict[str, Any] | None,
+    top_n: int = 5,
+) -> dict[str, list[dict[str, Any]]]:
+    """Recommend which locked Evolutions and Heroes to invest in next.
+
+    Factors in:
+      1. Card usage rate across global Meta, player's saved decks, recent battles, and target core synergy.
+      2. Form uplift: how often Meta decks activate this card's Evo/Hero vs running it normal,
+         plus empirical Meta win-rate difference (with form vs without form).
+      3. Strict 3-slot mutual exclusion:
+         - Same-card exclusion: if player already unlocked the OTHER form (e.g. has Hero Valkyrie,
+           evaluating Evo Valkyrie), apply a strong penalty (-22 pts) since both cannot be active together.
+         - Deck slot crowding: checks whether unlocking this Evo/Hero fills an OPEN slot in player's
+           saved decks (max 2 Evos, max 3 special slots total) or competes with already-unlocked Evos/Heroes.
+    """
+    meta_decks = (meta_data or {}).get("decks", [])
+    total_meta_weight = sum(max(1, int(d.get("usage_count", 1))) for d in meta_decks) or 1
+
+    # Aggregate Meta stats per card: total appearances, active Evo appearances, active Hero appearances, win rates
+    meta_stats: dict[int, dict[str, float]] = {}
+    for d in meta_decks:
+        w = max(1, int(d.get("usage_count", 1)))
+        wins = float(d.get("wins", 0))
+        decided = float(d.get("wins", 0) + d.get("losses", 0))
+        evo_set = {int(x) for x in d.get("evo_card_ids", [])}
+        hero_set = {int(x) for x in d.get("hero_card_ids", [])}
+
+        for cid in {int(x) for x in d.get("card_ids", [])}:
+            st = meta_stats.setdefault(
+                cid,
+                {
+                    "total_w": 0.0,
+                    "evo_w": 0.0,
+                    "evo_wins": 0.0,
+                    "evo_decided": 0.0,
+                    "hero_w": 0.0,
+                    "hero_wins": 0.0,
+                    "hero_decided": 0.0,
+                    "norm_w": 0.0,
+                    "norm_wins": 0.0,
+                    "norm_decided": 0.0,
+                },
+            )
+            st["total_w"] += w
+            if cid in evo_set:
+                st["evo_w"] += w
+                st["evo_wins"] += wins
+                st["evo_decided"] += decided
+            elif cid in hero_set:
+                st["hero_w"] += w
+                st["hero_wins"] += wins
+                st["hero_decided"] += decided
+            else:
+                st["norm_w"] += w
+                st["norm_wins"] += wins
+                st["norm_decided"] += decided
+
+    player_cards = player_data.get("cards_by_id", {})
+
+    def _analyze_my_deck_slot_fit(cid: int, form: str) -> tuple[int, int]:
+        """Return (open_slot_decks, crowded_slot_decks) among player's saved decks containing cid."""
+        open_fit = 0
+        crowded = 0
+        for deck in my_decks:
+            d_ids = [int(x) for x in deck.get("card_ids", [])]
+            if cid not in d_ids:
+                continue
+            other_ids = [x for x in d_ids if x != cid]
+            existing_evos = sum(1 for x in other_ids if (player_cards.get(x) or {}).get("has_evolution"))
+            existing_heroes = sum(
+                1
+                for x in other_ids
+                if (player_cards.get(x) or {}).get("has_hero")
+                or (card_catalog.get(x) or {}).get("rarity") == "champion"
+            )
+            total_special = min(2, existing_evos) + min(2, existing_heroes)
+
+            if form == "evo":
+                if existing_evos < 2 and total_special < 3:
+                    open_fit += 1
+                else:
+                    crowded += 1
+            else:
+                if existing_heroes < 1 and total_special < 3:
+                    open_fit += 1
+                else:
+                    crowded += 1
+        return open_fit, crowded
+
+    evo_candidates: list[dict[str, Any]] = []
+    hero_candidates: list[dict[str, Any]] = []
+
+    for cid, cat in card_catalog.items():
+        pcard = player_cards.get(cid)
+        metric = card_metrics.get(cid)
+        if not pcard or not metric:
+            continue
+
+        st = meta_stats.get(cid, {})
+        total_w = st.get("total_w", 0.0)
+        usage_rate = total_w / total_meta_weight
+        norm_wr = (st.get("norm_wins", 0.0) / st["norm_decided"]) if st.get("norm_decided", 0.0) > 0 else None
+
+        for form in ("evo", "hero"):
+            if form == "evo":
+                if not cat.get("supports_evolution") or pcard.get("has_evolution"):
+                    continue
+                form_w = st.get("evo_w", 0.0)
+                form_decided = st.get("evo_decided", 0.0)
+                form_wr = (st.get("evo_wins", 0.0) / form_decided) if form_decided > 0 else None
+                has_other_form = bool(pcard.get("has_hero"))
+                form_icon = pcard.get("evo_icon_url") or cat.get("evo_icon_url") or pcard.get("icon_url", "")
+            else:
+                if not cat.get("supports_hero") or pcard.get("has_hero"):
+                    continue
+                form_w = st.get("hero_w", 0.0)
+                form_decided = st.get("hero_decided", 0.0)
+                form_wr = (st.get("hero_wins", 0.0) / form_decided) if form_decided > 0 else None
+                has_other_form = bool(pcard.get("has_evolution"))
+                form_icon = pcard.get("hero_icon_url") or cat.get("hero_icon_url") or pcard.get("icon_url", "")
+
+            # 1. Usage & relevance score
+            activation_rate = (form_w / total_w) if total_w > 0 else 0.0
+            meta_usage_score = min(usage_rate * 180.0, 28.0)
+            activation_score = activation_rate * 26.0  # High when Meta almost always activates this form
+            player_usage_score = (
+                metric["my_deck_count"] * 22.0
+                + metric["battlelog_rate"] * 18.0
+                + min(metric.get("core_synergy_bonus", 0.0) * 0.6, 25.0)
+            )
+            # Card level readiness: higher potential level means you can actually play it right away
+            level_readiness_score = (metric["potential_level"] / float(MAX_CARD_LEVEL)) * 16.0
+
+            # 2. Form vs Normal win-rate lift (clamped to avoid small-sample extremes)
+            wr_lift = 0.0
+            if form_wr is not None and norm_wr is not None and form_decided >= 3:
+                wr_lift = form_wr - norm_wr
+                wr_lift_score = max(-8.0, min(12.0, wr_lift * 60.0))
+            elif form_wr is not None and form_decided >= 3:
+                wr_lift_score = max(-4.0, min(8.0, (form_wr - 0.50) * 40.0))
+            else:
+                wr_lift_score = 0.0
+
+            # 3. 3-slot mutual exclusion & slot crowding
+            same_card_penalty = 22.0 if has_other_form else 0.0
+            open_slot_decks, crowded_slot_decks = _analyze_my_deck_slot_fit(cid, form)
+            slot_fit_bonus = open_slot_decks * 14.0
+            slot_crowd_penalty = crowded_slot_decks * 10.0
+
+            final_score = (
+                meta_usage_score
+                + activation_score
+                + player_usage_score
+                + level_readiness_score
+                + wr_lift_score
+                + slot_fit_bonus
+                - same_card_penalty
+                - slot_crowd_penalty
+            )
+
+            row = {
+                "id": cid,
+                "name": metric["name"],
+                "rarity": metric["rarity"],
+                "form": form,
+                "actual_level": metric["actual_level"],
+                "potential_level": metric["potential_level"],
+                "icon_url": form_icon,
+                "meta_usage_rate": round(usage_rate, 4),
+                "meta_form_uses": int(form_w),
+                "meta_total_uses": int(total_w),
+                "activation_rate": round(activation_rate, 3),
+                "form_win_rate": round(form_wr, 4) if form_wr is not None else None,
+                "normal_win_rate": round(norm_wr, 4) if norm_wr is not None else None,
+                "wr_lift": round(wr_lift, 4),
+                "my_deck_count": metric["my_deck_count"],
+                "has_other_form": has_other_form,
+                "same_card_penalty": same_card_penalty,
+                "open_slot_decks": open_slot_decks,
+                "crowded_slot_decks": crowded_slot_decks,
+                "slot_crowd_penalty": slot_crowd_penalty,
+                "core_synergy_for": metric.get("core_synergy_for", []),
+                "score": round(final_score, 1),
+            }
+
+            if form == "evo":
+                evo_candidates.append(row)
+            else:
+                hero_candidates.append(row)
+
+    evo_candidates.sort(key=lambda x: (x["score"], x["activation_rate"], x["meta_usage_rate"]), reverse=True)
+    hero_candidates.sort(key=lambda x: (x["score"], x["activation_rate"], x["meta_usage_rate"]), reverse=True)
+    return {
+        "evo": evo_candidates[:top_n],
+        "hero": hero_candidates[:top_n],
+    }

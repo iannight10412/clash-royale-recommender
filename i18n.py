@@ -94,6 +94,28 @@ TEXTS: dict[str, dict[str, str]] = {
         "tab_wildcards": "Wild Cards by Rarity",
         "tab_mydecks": "My Decks",
         "tab_nextdeck": "Next Deck",
+        "tab_evohub": "Evo & Hero Investment",
+        "t5_title": "Evolution & Hero Investment Advice",
+        "t5_caption": "Compares card usage rate, active Evo/Hero vs Normal form uplift, and 3-slot mutual exclusion (max 2 Evos + 1 Hero/Champion per deck).",
+        "t5_rules": """
+- **Usage & Relevance**: Global Meta usage rate (up to `+28`) + Saved Decks (`+22` each) + Recent usage (`+18`) + Target Core synergy (`+25` max) + Card Potential Level readiness (`+16` max).
+- **Form Uplift (With vs Without)**: Meta activation rate (`%` of Meta appearances using this Evo/Hero, up to `+26`) + win-rate lift vs running the card without Evo/Hero (`-8` to `+12`).
+- **3-Slot Mutual Exclusion**:
+  - **Same-Card Exclusion**: If you already unlocked the other form on the same card (e.g. own Hero, evaluating Evo), applies `-22` pts since both cannot be used together.
+  - **Deck Slot Fit**: `+14` per saved deck where this form fills an open Evo/Hero slot; `-10` per saved deck where your existing unlocked Evos/Heroes already fill the 3 slots.
+""",
+        "t5_shards_status": "Available Evo Shards: **{shards}** (enough to unlock **{unlockable}** Evolution(s) right now; 6 shards each).",
+        "t5_evo_heading": "Top 5 Evolutions to Unlock",
+        "t5_hero_heading": "Top 5 Heroes to Unlock",
+        "t5_all_evos_done": "You have unlocked all available Evolutions.",
+        "t5_all_heroes_done": "You have unlocked all available Heroes.",
+        "t5_meta_line": "Meta Usage: {usage}% | Form Activation: {act}% ({form_u}/{tot_u} Meta games)",
+        "t5_wr_compare": "Win Rate — With Form: {with_wr}% vs Normal: {norm_wr}% ({lift})",
+        "t5_wr_form_only": "Meta Win Rate (With Form): {with_wr}%",
+        "t5_wr_no_data": "Not enough Meta samples for win-rate comparison",
+        "t5_warn_same_card": "Mutual Exclusion (-22 pts): You already unlocked this card's {other}; cannot use both in the same deck.",
+        "t5_warn_crowded": "Slot Crowding (-{pen} pts): Competes with existing Evos/Heroes in {n} saved deck(s).",
+        "t5_ok_open_slot": "Fits Open Slot (+{bonus} pts): Directly fills an empty slot in {n} saved deck(s).",
         "t1_title": "Card Collection Priority (All Rarities)",
         "t1_caption": "Simulates spending existing copies first (Potential Level) and prioritizes cards that genuinely lack copies.",
         "scoring_rules": "Scoring Rules",
@@ -275,6 +297,28 @@ TEXTS: dict[str, dict[str, str]] = {
         "tab_wildcards": "各稀有度外卡推薦",
         "tab_mydecks": "我的牌組",
         "tab_nextdeck": "下一套推薦牌組",
+        "tab_evohub": "覺醒與英雄投資建議",
+        "t5_title": "覺醒（進化）與英雄投資建議",
+        "t5_caption": "綜合卡牌使用率、開覺醒／英雄對比沒開時的出場佔比與勝率提升，並納入每套牌組僅 3 槽（最多 2 進化＋1 英雄）的互斥排擠效應。",
+        "t5_rules": """
+- **使用率與卡等就緒度**：全球 Meta 出場率（上限 `+28`）＋ 自訂牌組（每套 `+22`）＋ 近期對戰（`+18`）＋ 指定核心搭檔（上限 `+25`）＋ 卡量可達等級就緒度（上限 `+16`）。
+- **有無覺醒／英雄對比**：Meta 啟用比例（這張卡在熱門牌組中有幾 % 是開覺醒／英雄上場，上限 `+26`）＋ 開啟型態對比未開啟的實戰勝率差（`-8` ～ `+12`）。
+- **3 卡槽互斥與排擠扣分**：
+  - **同卡互斥**：若此卡已解鎖另一型態（例如已有英雄、評估覺醒），因同場無法並存直接扣 `22` 分。
+  - **牌組空槽／搶槽**：若解鎖後能直接補進自訂牌組的空槽位，每套 `+14` 分；若該牌組前 3 槽已被現有覺醒／英雄佔滿而互相排擠，每套 `-10` 分。
+""",
+        "t5_shards_status": "目前持有覺醒碎片：**{shards} 片**（可立即解鎖 **{unlockable} 張**覺醒卡，每張需 6 片）。",
+        "t5_evo_heading": "優先解鎖「覺醒（進化）」Top 5",
+        "t5_hero_heading": "優先解鎖「英雄」Top 5",
+        "t5_all_evos_done": "您已解鎖目前所有可用的覺醒卡。",
+        "t5_all_heroes_done": "您已解鎖目前所有可用的英雄型態。",
+        "t5_meta_line": "Meta 總出場率：{usage}% ｜ 開啟此型態比例：{act}%（{form_u}/{tot_u} 場）",
+        "t5_wr_compare": "勝率對比 — 有開：{with_wr}% vs 沒開：{norm_wr}%（{lift}）",
+        "t5_wr_form_only": "開啟此型態 Meta 勝率：{with_wr}%",
+        "t5_wr_no_data": "此型態 Meta 樣本不足，暫無勝率對比",
+        "t5_warn_same_card": "同卡互斥（-22 分）：此卡已解鎖{other}型態，同場無法並存，除非要換打法否則不建議優先投資。",
+        "t5_warn_crowded": "3 槽排擠（-{pen} 分）：在 {n} 套自訂牌組中會與現有已解鎖覺醒／英雄搶槽位。",
+        "t5_ok_open_slot": "直接補齊空槽（+{bonus} 分）：可直接放進 {n} 套自訂牌組目前空著的特殊卡槽。",
         "t1_title": "全卡牌優先收集順序（不限稀有度）",
         "t1_caption": "考量蒐集張數比存金幣困難，評分會先扣除現有張數已足夠連升的等級（卡量可達等級），優先推薦真正缺張數的主力卡。",
         "scoring_rules": "評分規則說明",
