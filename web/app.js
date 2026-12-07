@@ -340,6 +340,7 @@ function renderDeckStripHtml(cardIds, coreEvos = [], coreHeroes = [], inferFirst
   const evoSet = new Set(coreEvos);
   const heroSet = new Set(coreHeroes);
 
+  let evoRendered = 0;
   return `
     <div class="deck-strip">
       ${cardIds
@@ -348,6 +349,7 @@ function renderDeckStripHtml(cardIds, coreEvos = [], coreHeroes = [], inferFirst
           const pcard = playerCards[String(cid)];
           const cat = state.cardsById[cid] || {};
           const name = (pcard || cat).name || String(cid);
+          const rarity = (pcard || cat).rarity || "common";
           const isSpecial = idx < 3;
           const hasEvo = Boolean(pcard?.has_evolution);
           const hasHero = Boolean(pcard?.has_hero);
@@ -355,22 +357,23 @@ function renderDeckStripHtml(cardIds, coreEvos = [], coreHeroes = [], inferFirst
           let tag = "";
 
           if (isSpecial) {
-            if (evoSet.has(cid)) {
+            if (rarity === "champion") {
+              tag = " [Champion]";
+            } else if (evoSet.has(cid) && evoRendered < 2) {
               icon = (pcard || cat).evo_icon_url || icon;
               tag = hasEvo ? " [Evo]" : " [Missing Evo]";
+              evoRendered += 1;
             } else if (heroSet.has(cid)) {
               icon = (pcard || cat).hero_icon_url || icon;
               tag = hasHero ? " [Hero]" : " [Missing Hero]";
-            } else if (hasEvo || hasHero || inferFirstThree) {
-              if (hasHero && hasEvo) {
-                icon = (pcard || cat).hero_icon_url || (pcard || cat).evo_icon_url || icon;
-                tag = " [Evo/Hero]";
-              } else if (hasHero) {
+            } else if (inferFirstThree && evoSet.size === 0 && heroSet.size === 0) {
+              if (hasHero) {
                 icon = (pcard || cat).hero_icon_url || icon;
                 tag = " [Hero]";
-              } else if (hasEvo) {
+              } else if (hasEvo && evoRendered < 2) {
                 icon = (pcard || cat).evo_icon_url || icon;
                 tag = " [Evo]";
+                evoRendered += 1;
               }
             }
           }

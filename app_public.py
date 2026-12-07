@@ -213,16 +213,19 @@ def render_deck_card_strip(
     core_hero_ids = core_hero_ids or set()
     evo_lbl = "覺醒" if lang == "zh" else "Evo"
     hero_lbl = "英雄" if lang == "zh" else "Hero"
+    champ_lbl = "英雄" if lang == "zh" else "Champion"
     miss_evo_lbl = "缺覺醒" if lang == "zh" else "Missing Evo"
     miss_hero_lbl = "缺英雄" if lang == "zh" else "Missing Hero"
     slot_word = "槽" if lang == "zh" else "S"
 
+    evo_rendered = 0
     cols = st.columns(8)
     for idx, cid in enumerate(card_ids[:8]):
         with cols[idx]:
             pcard = player_cards.get(cid)
             cat = card_catalog.get(cid, {})
             name = (pcard or cat).get("name", str(cid))
+            rarity = (pcard or cat).get("rarity", "common")
             is_special_slot = idx < 3
 
             has_evo = bool(pcard.get("has_evolution")) if pcard else False
@@ -234,22 +237,24 @@ def render_deck_card_strip(
             icon = normal_icon
             slot_badge = ""
             if is_special_slot:
-                if cid in core_evo_ids:
+                if rarity == "champion":
+                    slot_badge = f" [{champ_lbl}]"
+                elif cid in core_evo_ids and evo_rendered < 2:
                     icon = evo_icon or normal_icon
                     slot_badge = f" [{evo_lbl}]" if has_evo else f" [{miss_evo_lbl}]"
+                    evo_rendered += 1
                 elif cid in core_hero_ids:
                     icon = hero_icon or normal_icon
                     slot_badge = f" [{hero_lbl}]" if has_hero else f" [{miss_hero_lbl}]"
-                elif has_evo or has_hero:
-                    if has_evo and has_hero:
-                        icon = hero_icon or evo_icon or normal_icon
-                        slot_badge = f" [{evo_lbl}/{hero_lbl}]"
-                    elif has_hero:
+                elif not core_evo_ids and not core_hero_ids:
+                    # Only infer Evo/Hero for custom decks without explicit slot metadata, capping Evos at 2
+                    if has_hero:
                         icon = hero_icon or normal_icon
                         slot_badge = f" [{hero_lbl}]"
-                    elif has_evo:
+                    elif has_evo and evo_rendered < 2:
                         icon = evo_icon or normal_icon
                         slot_badge = f" [{evo_lbl}]"
+                        evo_rendered += 1
 
             if icon:
                 st.image(icon, width="stretch")
@@ -331,6 +336,19 @@ def main() -> None:
         st.error(tr(lang, "api_error", err=exc))
         st.stop()
 
+    # Global Target Core selector in sidebar (boosts Tab 1, Tab 2 & syncs with Tab 4)
+    with st.sidebar:
+        st.divider()
+        sorted_core_ids = sorted(card_catalog.keys(), key=lambda cid: card_catalog[cid]["name"])
+        sidebar_core_ids = st.multiselect(
+            tr(lang, "sidebar_core_label"),
+            options=sorted_core_ids,
+            format_func=lambda cid: card_catalog[cid]["name"],
+            max_selections=2,
+            placeholder=tr(lang, "sidebar_core_ph"),
+            help=tr(lang, "sidebar_core_help"),
+        )
+
     my_decks = get_session_decks()
     card_metrics = build_card_metrics(
         player_data=player_data,
@@ -338,6 +356,7 @@ def main() -> None:
         my_decks=my_decks,
         battlelog=battlelog,
         meta_data=meta_data,
+        target_core_ids=sidebar_core_ids,
     )
     account_gold = compute_account_gold_summary(card_metrics)
     support_cards_by_id = player_data.get("support_cards_by_id", {})
@@ -755,6 +774,7 @@ def main() -> None:
                 selected_core_ids = st.multiselect(
                     tr(lang, "core_select_label"),
                     options=all_ids,
+                    default=sidebar_core_ids,
                     format_func=lambda cid: (
                         tr(lang, "core_meta_opt", name=card_catalog[cid]["name"], n=meta_freq[cid])
                         if meta_freq.get(cid, 0) > 0

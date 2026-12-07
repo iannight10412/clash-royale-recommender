@@ -67,6 +67,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "level_dep_help": "ON: High-dependency win-cons & key spells x1.20, low-dependency cycle/utility x0.65. OFF: all cards x1.00.",
         "evo_shards": "Available Evo Shards",
         "evo_shards_help": "Unlocking 1 Evolution takes 6 shards.",
+        "sidebar_core_label": "Target Core Card(s) (Optional)",
+        "sidebar_core_help": "Boosts upgrade & wild card priority for your chosen core and its key synergy partners (e.g. Golem -> Baby Dragon, Night Witch), and filters Next Deck.",
+        "sidebar_core_ph": "e.g. Golem, Hog Rider, Royal Giant...",
         "meta_snapshot": "Global Meta Snapshot",
         "meta_cache": "Global Meta Cache",
         "meta_updated": "Updated: {time}\n\nCached Decks: {count} ({battles} ranked battles)",
@@ -245,6 +248,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "level_dep_help": "開啟：高吃等核心與關鍵法術 ×1.20，過牌與功能卡 ×0.65。關閉：全卡牌皆以 ×1.00 計算。",
         "evo_shards": "現有覺醒碎片數",
         "evo_shards_help": "解鎖 1 張覺醒卡需要 6 片碎片。",
+        "sidebar_core_label": "想玩的核心卡（選填，最多 2 張）",
+        "sidebar_core_help": "選擇後會自動提高該核心與其必備搭檔（例如哥倫石人 → 飛龍寶寶、暗夜女巫）在收集順序、外卡推薦與推薦牌組中的權重。",
+        "sidebar_core_ph": "例如：Golem、Hog Rider、Royal Giant...",
         "meta_snapshot": "全球環境快取",
         "meta_cache": "全球環境快取",
         "meta_updated": "更新時間：{time}\n\n收錄牌組：{count} 套（分析 {battles} 場排名賽）",
@@ -462,6 +468,15 @@ def format_card_reason(item: dict[str, Any], lang: str) -> str:
     bps = item.get("level_dep_breakpoints") or []
     badge, _desc = LEVEL_DEP_TEXT.get(lang, LEVEL_DEP_TEXT["en"]).get(tier, ("", ""))
     parts: list[str] = []
+
+    for_cores = item.get("core_synergy_for") or []
+    if for_cores:
+        core_str = "、".join(for_cores) if lang == "zh" else ", ".join(for_cores)
+        if item.get("core_synergy_is_core"):
+            parts.append(f"指定核心卡（{core_str}）" if lang == "zh" else f"Target Core ({core_str})")
+        else:
+            parts.append(f"核心必備搭檔（搭配 {core_str}）" if lang == "zh" else f"Core Synergy (pairs with {core_str})")
+
     if lang == "zh":
         bp_str = f"，關鍵斷點：{'、'.join(bps)}" if bps else ""
         parts.append(f"{badge}（×{mult:.2f}{bp_str}）")

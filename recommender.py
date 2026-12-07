@@ -462,12 +462,170 @@ def _count_battlelog_card_usage(battlelog: list[dict[str, Any]]) -> tuple[Counte
     return counts, valid_battles
 
 
+# Curated archetype synergy partners: core_card -> list of (partner_card, bonus_score)
+# Combined with live Meta co-occurrence so even off-meta cores get accurate upgrade advice.
+CORE_SYNERGY_PARTNERS: dict[str, list[tuple[str, float]]] = {
+    "Golem": [("Baby Dragon", 40.0), ("Night Witch", 38.0), ("Electro Dragon", 34.0), ("Lumberjack", 32.0), ("Lightning", 30.0), ("Tornado", 28.0), ("Barbarian Barrel", 26.0), ("Mega Minion", 24.0)],
+    "Lava Hound": [("Balloon", 40.0), ("Skeleton Dragons", 32.0), ("Barbarians", 30.0), ("Mega Minion", 28.0), ("Tombstone", 26.0), ("Fireball", 26.0), ("Zap", 26.0), ("Guards", 24.0)],
+    "Hog Rider": [("Earthquake", 35.0), ("Firecracker", 34.0), ("Mighty Miner", 32.0), ("Cannon", 28.0), ("Tesla", 28.0), ("The Log", 28.0), ("Valkyrie", 28.0), ("Ice Spirit", 24.0)],
+    "Royal Giant": [("Fisherman", 40.0), ("Hunter", 35.0), ("Monk", 32.0), ("Mother Witch", 30.0), ("Phoenix", 28.0), ("Lightning", 30.0), ("The Log", 26.0), ("Electro Spirit", 24.0)],
+    "Royal Hogs": [("Archer Queen", 38.0), ("Earthquake", 34.0), ("Royal Delivery", 32.0), ("Royal Recruits", 32.0), ("Flying Machine", 30.0), ("Cannon", 28.0), ("Zappies", 28.0), ("The Log", 26.0)],
+    "Goblin Barrel": [("Princess", 38.0), ("Goblin Gang", 36.0), ("Dart Goblin", 32.0), ("Inferno Tower", 30.0), ("Rocket", 30.0), ("Knight", 28.0), ("The Log", 26.0), ("Ice Spirit", 24.0)],
+    "Graveyard": [("Poison", 38.0), ("Baby Dragon", 34.0), ("Ice Wizard", 34.0), ("Tornado", 32.0), ("Knight", 30.0), ("Barbarian Barrel", 30.0), ("Tombstone", 28.0), ("Giant", 28.0)],
+    "Balloon": [("Lumberjack", 40.0), ("Lava Hound", 38.0), ("Miner", 34.0), ("Freeze", 32.0), ("Musketeer", 30.0), ("Bowler", 28.0), ("Inferno Dragon", 28.0), ("Barbarian Barrel", 26.0)],
+    "X-Bow": [("Tesla", 40.0), ("Archers", 35.0), ("Knight", 32.0), ("Fireball", 30.0), ("The Log", 28.0), ("Ice Spirit", 24.0), ("Skeletons", 22.0)],
+    "Goblin Giant": [("Sparky", 40.0), ("Dark Prince", 32.0), ("Mini P.E.K.K.A", 30.0), ("Rage", 30.0), ("Zap", 28.0), ("Electro Wizard", 28.0), ("Mega Minion", 26.0)],
+    "Sparky": [("Goblin Giant", 40.0), ("Giant", 35.0), ("Rage", 32.0), ("Mini P.E.K.K.A", 30.0), ("Dark Prince", 30.0), ("Zap", 28.0), ("Tornado", 26.0)],
+    "Electro Giant": [("Tornado", 40.0), ("Lightning", 36.0), ("Golden Knight", 32.0), ("Bowler", 30.0), ("Baby Dragon", 28.0), ("Cannon", 28.0), ("Barbarian Barrel", 26.0)],
+    "P.E.K.K.A": [("Battle Ram", 38.0), ("Bandit", 36.0), ("Royal Ghost", 34.0), ("Electro Wizard", 34.0), ("Magic Archer", 32.0), ("Poison", 28.0), ("Zap", 28.0)],
+    "Mega Knight": [("Wall Breakers", 34.0), ("Miner", 32.0), ("Inferno Dragon", 32.0), ("Prince", 32.0), ("Archer Queen", 30.0), ("Bats", 28.0), ("Zap", 28.0)],
+    "Miner": [("Poison", 36.0), ("Wall Breakers", 36.0), ("Balloon", 34.0), ("Bomb Tower", 30.0), ("Knight", 28.0), ("Bats", 28.0), ("The Log", 26.0)],
+    "Goblin Drill": [("Poison", 36.0), ("Bomber", 32.0), ("Tesla", 30.0), ("Knight", 28.0), ("The Log", 26.0), ("Giant Snowball", 26.0)],
+    "Mortar": [("Miner", 34.0), ("Skeleton King", 34.0), ("Cannon Cart", 32.0), ("Goblin Gang", 30.0), ("Fireball", 28.0), ("Archers", 28.0), ("The Log", 26.0)],
+    "Ram Rider": [("P.E.K.K.A", 34.0), ("Bandit", 32.0), ("Lumberjack", 32.0), ("Electro Wizard", 32.0), ("Baby Dragon", 28.0), ("Barbarian Barrel", 28.0), ("Giant Snowball", 28.0)],
+    "Giant": [("Graveyard", 36.0), ("Prince", 36.0), ("Sparky", 34.0), ("Bowler", 32.0), ("Night Witch", 30.0), ("Mega Minion", 28.0), ("Arrows", 28.0), ("Zap", 28.0)],
+    "Three Musketeers": [("Elixir Collector", 40.0), ("Royal Ghost", 34.0), ("Heal Spirit", 32.0), ("Battle Ram", 32.0), ("Golden Knight", 30.0), ("Barbarian Barrel", 28.0)],
+}
+
+
+def compute_core_synergy_bonuses(
+    target_core_ids: list[int] | None,
+    meta_data: dict[str, Any] | None,
+    card_catalog: dict[int, dict[str, Any]],
+) -> dict[int, dict[str, Any]]:
+    """Compute upgrade bonus & synergy reason for cards that pair with the user's target core(s).
+
+    Combines curated Clash Royale archetype pairings (e.g. Golem -> Baby Dragon, Night Witch)
+    with live co-occurrence rates across cached Meta decks.
+    """
+    if not target_core_ids:
+        return {}
+
+    name_to_id = {c["name"]: int(cid) for cid, c in card_catalog.items()}
+    bonuses: dict[int, dict[str, Any]] = {}
+    meta_decks = (meta_data or {}).get("decks", [])
+
+    for core_cid in target_core_ids:
+        core_cid = int(core_cid)
+        core_name = (card_catalog.get(core_cid) or {}).get("name", str(core_cid))
+
+        # Core card itself gets top priority bonus
+        entry = bonuses.setdefault(core_cid, {"bonus": 0.0, "is_core": True, "for_cores": []})
+        entry["bonus"] = max(entry["bonus"], 55.0)
+        entry["is_core"] = True
+        if core_name not in entry["for_cores"]:
+            entry["for_cores"].append(core_name)
+
+        # 1. Curated archetype partners (works even for off-meta cores like Golem!)
+        for partner_name, score in CORE_SYNERGY_PARTNERS.get(core_name, []):
+            pid = name_to_id.get(partner_name)
+            if pid and pid != core_cid:
+                p_entry = bonuses.setdefault(pid, {"bonus": 0.0, "is_core": False, "for_cores": []})
+                p_entry["bonus"] = max(p_entry["bonus"], score)
+                if core_name not in p_entry["for_cores"]:
+                    p_entry["for_cores"].append(core_name)
+
+        # 2. Live Meta co-occurrence partners
+        matching_decks = [d for d in meta_decks if core_cid in set(int(x) for x in d.get("card_ids", []))]
+        if matching_decks:
+            total_w = sum(max(1, int(d.get("usage_count", 1))) for d in matching_decks)
+            co_hits: Counter[int] = Counter()
+            for d in matching_decks:
+                w = max(1, int(d.get("usage_count", 1)))
+                for cid in set(int(x) for x in d.get("card_ids", [])):
+                    if cid != core_cid:
+                        co_hits[cid] += w
+            for pid, hits in co_hits.most_common(10):
+                rate = hits / total_w
+                if rate >= 0.25:
+                    co_score = round(18.0 + rate * 22.0, 1)
+                    p_entry = bonuses.setdefault(pid, {"bonus": 0.0, "is_core": False, "for_cores": []})
+                    p_entry["bonus"] = max(p_entry["bonus"], co_score)
+                    if core_name not in p_entry["for_cores"]:
+                        p_entry["for_cores"].append(core_name)
+
+    return bonuses
+
+
+def arrange_deck_slots(
+    card_ids: list[int],
+    core_evo_ids: list[int],
+    core_hero_ids: list[int],
+    player_cards: dict[int, dict[str, Any]],
+    card_catalog: dict[int, dict[str, Any]],
+) -> tuple[list[int], list[int], list[int]]:
+    """Arrange 8 cards into Clash Royale's authentic 3-slot rules:
+
+    - Max 2 Evolutions per deck (NEVER 3 Evolutions).
+    - Slot 2 ([S2], index 1) is the Champion / Hero slot whenever a Champion
+      (e.g. Archer Queen) or Hero card is in the deck.
+    - Slots 1 ([S1], index 0) and 3 ([S3], index 2) hold Evolutions (max 2 total),
+      or a 2nd Hero if applicable.
+    """
+    deck_set = set(card_ids)
+    # 1. Identify Evolutions (strictly capped at 2)
+    evos: list[int] = []
+    for cid in core_evo_ids:
+        if cid in deck_set and cid not in evos and len(evos) < 2:
+            evos.append(cid)
+
+    # 2. Identify Heroes & Champion-rarity cards (Champions belong in Slot 2!)
+    heroes_or_champs: list[int] = []
+    for cid in core_hero_ids:
+        if cid in deck_set and cid not in heroes_or_champs and cid not in evos:
+            heroes_or_champs.append(cid)
+    for cid in card_ids:
+        rarity = (player_cards.get(cid) or card_catalog.get(cid) or {}).get("rarity")
+        if rarity == "champion" and cid not in heroes_or_champs and cid not in evos:
+            heroes_or_champs.append(cid)
+
+    # Cap total special cards to 3 (max 2 Evos, max 2 Heroes/Champions)
+    evos = evos[:2]
+    heroes_or_champs = heroes_or_champs[: max(0, 3 - len(evos))]
+
+    slot_0: int | None = None
+    slot_1: int | None = None
+    slot_2: int | None = None
+
+    # Place Champion / primary Hero in Slot 2 (index 1) as in-game!
+    if heroes_or_champs:
+        slot_1 = heroes_or_champs[0]
+        if len(evos) >= 1:
+            slot_0 = evos[0]
+        if len(evos) >= 2:
+            slot_2 = evos[1]
+        elif len(heroes_or_champs) >= 2:
+            if slot_0 is None:
+                slot_0 = heroes_or_champs[1]
+            else:
+                slot_2 = heroes_or_champs[1]
+    else:
+        # No Hero/Champion in deck: put up to 2 Evos in Slot 1 & Slot 2
+        if len(evos) >= 1:
+            slot_0 = evos[0]
+        if len(evos) >= 2:
+            slot_1 = evos[1]
+
+    assigned = [c for c in (slot_0, slot_1, slot_2) if c is not None]
+    remaining = [cid for cid in card_ids if cid not in assigned]
+
+    # Fill any empty slot among slots 0..2 with remaining normal cards (NOT as a 3rd Evo)
+    final_slots = [slot_0, slot_1, slot_2]
+    for i in range(3):
+        if final_slots[i] is None and remaining:
+            final_slots[i] = remaining.pop(0)
+
+    ordered = [c for c in final_slots if c is not None] + remaining
+    return ordered, evos, [c for c in heroes_or_champs if c in core_hero_ids]
+
+
 def build_card_metrics(
     player_data: dict[str, Any],
     card_catalog: dict[int, dict[str, Any]],
     my_decks: list[dict[str, Any]],
     battlelog: list[dict[str, Any]],
     meta_data: dict[str, Any] | None,
+    target_core_ids: list[int] | None = None,
 ) -> dict[int, dict[str, Any]]:
     """Compute unified investment metrics for every card in the player's collection."""
     my_deck_counter: Counter[int] = Counter()
@@ -489,6 +647,7 @@ def build_card_metrics(
 
     meta_usage_by_name = compute_meta_card_usage_rates(meta_data, card_catalog)
     level_impact_data = load_level_impact()
+    core_synergy_map = compute_core_synergy_bonuses(target_core_ids, meta_data, card_catalog)
 
     player_cards = player_data.get("cards_by_id", {})
     metrics: dict[int, dict[str, Any]] = {}
@@ -528,14 +687,16 @@ def build_card_metrics(
         bl_rate = (bl_uses / total_battles) if total_battles > 0 else 0.0
         meta_cnt = meta_deck_counter.get(cid, 0)
 
-        # Investment value score: custom decks (highest) + battlelog + meta versatility
+        # Investment value score: custom decks + target core synergy + battlelog + meta versatility
         my_deck_score = my_deck_cnt * 45.0
         battlelog_score = bl_rate * 25.0
         meta_score = min(meta_cnt * 6.5, 45.0)
         has_evo = bool(pcard.get("has_evolution", False))
         has_hero = bool(pcard.get("has_hero", False))
         special_bonus = (4.0 if has_evo else 0.0) + (4.0 if has_hero else 0.0)
-        base_value = my_deck_score + battlelog_score + meta_score + special_bonus
+        syn_info = core_synergy_map.get(cid)
+        core_synergy_bonus = float(syn_info["bonus"]) if syn_info else 0.0
+        base_value = my_deck_score + battlelog_score + meta_score + special_bonus + core_synergy_bonus
 
         card_name = pcard.get("name") or catalog_entry.get("name", f"Card {cid}")
         level_dep = get_level_dependency(
@@ -591,6 +752,9 @@ def build_card_metrics(
             "battlelog_uses": bl_uses,
             "battlelog_rate": round(bl_rate, 3),
             "meta_deck_count": meta_cnt,
+            "core_synergy_bonus": round(core_synergy_bonus, 1),
+            "core_synergy_is_core": bool(syn_info["is_core"]) if syn_info else False,
+            "core_synergy_for": list(syn_info["for_cores"]) if syn_info else [],
             "base_value": round(base_value, 2),
         }
 
@@ -636,7 +800,11 @@ def get_top_upgrade_priorities(
             continue
 
         pot_lv = item["potential_level"]
-        is_actively_used = item["my_deck_count"] > 0 or item["battlelog_uses"] > 0
+        is_actively_used = (
+            item["my_deck_count"] > 0
+            or item["battlelog_uses"] > 0
+            or item.get("core_synergy_bonus", 0.0) > 0
+        )
 
         # Evaluate card-collection urgency based on potential_level (after spending existing copies)
         urgency_bonus = (MAX_CARD_LEVEL - pot_lv) * 2.5 if (is_actively_used and pot_lv <= 14) else 0.0
@@ -994,33 +1162,18 @@ def _score_candidate_deck(
         for cid in missing_hero_ids
     ]
 
-    active_order: list[int] = []
-    for cid in core_evo_ids + core_hero_ids:
-        if cid in deck_set and cid not in active_order and len(active_order) < 3:
-            active_order.append(cid)
-    # If fewer than 3 special slots were explicitly recorded, prioritize cards with Evo/Hero for remaining slots 1-3
-    if len(active_order) < 3:
-        remaining_for_slots = [cid for cid in card_ids if cid not in active_order]
-        remaining_for_slots.sort(
-            key=lambda cid: (
-                bool((player_cards.get(cid) or {}).get("has_hero") or (player_cards.get(cid) or {}).get("has_evolution")),
-                bool((card_catalog.get(cid) or {}).get("supports_hero") or (card_catalog.get(cid) or {}).get("supports_evolution")),
-            ),
-            reverse=True,
-        )
-        for cid in remaining_for_slots:
-            if len(active_order) >= 3:
-                break
-            pcard = player_cards.get(cid) or {}
-            cat = card_catalog.get(cid) or {}
-            if pcard.get("has_hero") or pcard.get("has_evolution") or cat.get("supports_hero") or cat.get("supports_evolution"):
-                active_order.append(cid)
-    ordered_card_ids = active_order + [cid for cid in card_ids if cid not in active_order]
+    ordered_card_ids, arranged_evos, arranged_heroes = arrange_deck_slots(
+        card_ids=card_ids,
+        core_evo_ids=core_evo_ids,
+        core_hero_ids=core_hero_ids,
+        player_cards=player_cards,
+        card_catalog=card_catalog,
+    )
 
     return {
         "card_ids": ordered_card_ids,
-        "evo_card_ids": core_evo_ids,
-        "hero_card_ids": core_hero_ids,
+        "evo_card_ids": arranged_evos,
+        "hero_card_ids": arranged_heroes,
         "tower_troop_id": int(mdeck.get("tower_troop_id") or 159000000),
         "deck_source": deck_source,
         "cards": sorted(
@@ -1095,8 +1248,8 @@ def _adapt_meta_deck_for_cores(
         drop_cid = replaceable[0]
         new_cards[new_cards.index(drop_cid)] = target_cid
 
-    # Preserve up to 3 Evo/Hero slots from remaining template cards + newly inserted core cards
-    evo_ids: list[int] = [int(c) for c in template_deck.get("evo_card_ids", []) if int(c) in new_cards]
+    # Preserve up to 2 Evo slots + up to 1-2 Hero slots (max 3 total, NEVER 3 Evos)
+    evo_ids: list[int] = [int(c) for c in template_deck.get("evo_card_ids", []) if int(c) in new_cards][:2]
     hero_ids: list[int] = [int(c) for c in template_deck.get("hero_card_ids", []) if int(c) in new_cards]
     used_special = set(evo_ids) | set(hero_ids)
 
@@ -1105,17 +1258,17 @@ def _adapt_meta_deck_for_cores(
             continue
         pcard = player_cards.get(cid, {})
         cat = card_catalog.get(cid, {})
-        if pcard.get("has_evolution") or cat.get("supports_evolution"):
-            evo_ids.append(cid)
-            used_special.add(cid)
-        elif pcard.get("has_hero") or cat.get("supports_hero"):
+        if (pcard.get("has_hero") or cat.get("supports_hero")) and len(hero_ids) < 2:
             hero_ids.append(cid)
+            used_special.add(cid)
+        elif (pcard.get("has_evolution") or cat.get("supports_evolution")) and len(evo_ids) < 2:
+            evo_ids.append(cid)
             used_special.add(cid)
 
     return {
         "card_ids": new_cards,
-        "evo_card_ids": evo_ids[:3],
-        "hero_card_ids": hero_ids[: max(0, 3 - len(evo_ids))],
+        "evo_card_ids": evo_ids[:2],
+        "hero_card_ids": hero_ids[: max(0, 3 - len(evo_ids[:2]))],
         "tower_troop_id": template_deck.get("tower_troop_id", 159000000),
         "usage_count": 0,
         "usage_rate": 0.0,
