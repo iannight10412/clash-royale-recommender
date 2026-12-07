@@ -650,13 +650,36 @@ def build_card_metrics(
     core_synergy_map = compute_core_synergy_bonuses(target_core_ids, meta_data, card_catalog)
 
     player_cards = player_data.get("cards_by_id", {})
-    min_wr_samples = 10
-    wr_prior_games = 10.0  # Bayesian smoothing toward 50% (5 wins / 10 pseudo-games)
+    # Precompute potential_level for every owned card so we can measure high-level teammate synergy
+    pot_lv_by_id: dict[int, int] = {}
+    for pcid, pc in player_cards.items():
+        pr = pc.get("rarity") or (card_catalog.get(pcid) or {}).get("rarity", "common")
+        pot_lv_by_id[pcid] = simulate_upgrade_state(pr, int(pc.get("actual_level", 1)), int(pc.get("count", 0)))["potential_level"]
 
-    def _smoothed_wr(wins: float, decided: float) -> float | None:
-        if decided < min_wr_samples:
-            return None
-        return (wins + wr_prior_games * 0.5) / (decided + wr_prior_games)
+    # Precompute per-card Meta usage rate, Bayesian-smoothed Meta win rate, and best high-level teammate average
+    all_meta_decks = (meta_data or {}).get("decks", [])
+    total_meta_w = sum(max(1, int(d.get("usage_count", 1))) for d in all_meta_decks) or 1
+    card_meta_w: dict[int, float] = {}
+    card_meta_wins: dict[int, float] = {}
+    card_meta_decided: dict[int, float] = {}
+    card_teammate_avgs: dict[int, list[float]] = {}
+
+    for md in all_meta_decks:
+        d_ids = [int(x) for x in md.get("card_ids", [])]
+        if len(d_ids) != 8:
+            continue
+        w = max(1, int(md.get("usage_count", 1)))
+        wins = float(md.get("wins", 0))
+        decided = float(md.get("wins", 0) + md.get("losses", 0))
+        pot_lvs = [pot_lv_by_id.get(x, RARITY_BASE_LEVEL.get((card_catalog.get(x) or {}).get("rarity", "common"), 1)) for x in d_ids]
+        sum_pot = sum(pot_lvs)
+        for idx_c, cid_c in enumerate(d_ids):
+            card_meta_w[cid_c] = card_meta_w.get(cid_c, 0.0) + w
+            card_meta_wins[cid_c] = card_meta_wins.get(cid_c, 0.0) + wins
+            card_meta_decided[cid_c] = card_meta_decided.get(cid_c, 0.0) + decided
+            other7_avg = (sum_pot - pot_lvs[idx_c]) / 7.0
+            card_teammate_avgs.setdefault(cid_c, []).append(other7_avg)
+
     metrics: dict[int, dict[str, Any]] = {}
 
     for cid, pcard in player_cards.items():
@@ -759,6 +782,20 @@ def build_card_metrics(
             "battlelog_uses": bl_uses,
             "battlelog_rate": round(bl_rate, 3),
             "meta_deck_count": meta_cnt,
+            "meta_usage_rate": round(card_meta_w.get(cid, 0.0) / total_meta_w, 4),
+            "meta_win_rate": round(
+                (card_meta_wins.get(cid, 0.0) + 5.0) / (card_meta_decided.get(cid, 0.0) + 10.0), 4
+            )
+            if card_meta_decided.get(cid, 0.0) >= 10
+            else None,
+            "meta_decided_games": int(card_meta_decided.get(cid, 0.0)),
+            "high_lv_teammate_avg": round(
+                sum(sorted(card_teammate_avgs.get(cid, []), reverse=True)[:3])
+                / max(1, min(3, len(card_teammate_avgs.get(cid, [])))),
+                2,
+            )
+            if card_teammate_avgs.get(cid)
+            else 0.0,
             "core_synergy_bonus": round(core_synergy_bonus, 1),
             "core_synergy_is_core": bool(syn_info["is_core"]) if syn_info else False,
             "core_synergy_for": list(syn_info["for_cores"]) if syn_info else [],
@@ -793,12 +830,16 @@ def get_top_upgrade_priorities(
     card_metrics: dict[int, dict[str, Any]],
     top_n: int | None = None,
     use_level_dependency: bool = True,
+    sort_mode: str = "balanced",
 ) -> list[dict[str, Any]]:
-    """Rank cards by collection priority, factoring in potential level from existing copies.
+    """Rank cards by collection priority with configurable ranking lens.
 
-    Because collecting cards is much harder than earning Gold, a card whose current
-    copies already allow multiple upgrades is evaluated using its `potential_level`
-    (and receives a collection-need adjustment) rather than its un-upgraded level.
+    sort_mode:
+      - 'balanced': overall composite score (default)
+      - 'usage': prioritize global Meta usage rate
+      - 'winrate': prioritize Bayesian-smoothed Meta win rate
+      - 'uplift': prioritize level-dependency impact (how much -1 level hurts)
+      - 'synergy': prioritize high-level teammate compatibility in player's own collection
     """
     candidates: list[dict[str, Any]] = []
 
@@ -830,16 +871,51 @@ def get_top_upgrade_priorities(
         row["reason"] = _build_reason_text(item, include_status=False)
         candidates.append(row)
 
-    candidates.sort(
-        key=lambda x: (
-            not x["copies_capped_to_max"],
-            x["priority_score"],
-            x["level_dep_multiplier"] if use_level_dependency else 1.0,
-            x["meta_deck_count"],
-            -x["potential_level"],
-        ),
-        reverse=True,
-    )
+    if sort_mode == "usage":
+        candidates.sort(
+            key=lambda x: (not x["copies_capped_to_max"], x["meta_usage_rate"], x["priority_score"]),
+            reverse=True,
+        )
+    elif sort_mode == "winrate":
+        candidates.sort(
+            key=lambda x: (
+                not x["copies_capped_to_max"],
+                x["meta_win_rate"] is not None,
+                x["meta_win_rate"] or 0.0,
+                x["priority_score"],
+            ),
+            reverse=True,
+        )
+    elif sort_mode == "uplift":
+        candidates.sort(
+            key=lambda x: (
+                not x["copies_capped_to_max"],
+                x["level_dep_multiplier"],
+                x["priority_score"],
+            ),
+            reverse=True,
+        )
+    elif sort_mode == "synergy":
+        candidates.sort(
+            key=lambda x: (
+                not x["copies_capped_to_max"],
+                x["high_lv_teammate_avg"],
+                x["priority_score"],
+            ),
+            reverse=True,
+        )
+    else:
+        candidates.sort(
+            key=lambda x: (
+                not x["copies_capped_to_max"],
+                x["priority_score"],
+                x["level_dep_multiplier"] if use_level_dependency else 1.0,
+                x["meta_deck_count"],
+                -x["potential_level"],
+            ),
+            reverse=True,
+        )
+
     for idx, row in enumerate(candidates, start=1):
         row["rank"] = idx
     return candidates if top_n is None else candidates[:top_n]
@@ -1451,6 +1527,7 @@ def get_evo_and_hero_investment_recommendations(
     my_decks: list[dict[str, Any]],
     meta_data: dict[str, Any] | None,
     top_n: int = 5,
+    sort_mode: str = "balanced",
 ) -> dict[str, list[dict[str, Any]]]:
     """Recommend which locked Evolutions and Heroes to invest in next.
 
@@ -1642,6 +1719,8 @@ def get_evo_and_hero_investment_recommendations(
                 "open_slot_decks": open_slot_decks,
                 "crowded_slot_decks": crowded_slot_decks,
                 "slot_crowd_penalty": slot_crowd_penalty,
+                "high_lv_teammate_avg": metric.get("high_lv_teammate_avg", 0.0),
+                "uplift_index": round((activation_rate * act_confidence * 100.0) + (wr_lift * 150.0), 1),
                 "core_synergy_for": metric.get("core_synergy_for", []),
                 "score": round(final_score, 1),
             }
@@ -1651,8 +1730,19 @@ def get_evo_and_hero_investment_recommendations(
             else:
                 hero_candidates.append(row)
 
-    evo_candidates.sort(key=lambda x: (x["score"], x["activation_rate"], x["meta_usage_rate"]), reverse=True)
-    hero_candidates.sort(key=lambda x: (x["score"], x["activation_rate"], x["meta_usage_rate"]), reverse=True)
+    def _sort_key(x: dict[str, Any]) -> tuple[Any, ...]:
+        if sort_mode == "usage":
+            return (x["meta_usage_rate"], x["meta_form_uses"], x["score"])
+        if sort_mode == "winrate":
+            return (x["form_win_rate"] is not None, x["form_win_rate"] or 0.0, x["score"])
+        if sort_mode == "uplift":
+            return (x["uplift_index"], x["wr_lift"], x["activation_rate"], x["score"])
+        if sort_mode == "synergy":
+            return (x["high_lv_teammate_avg"], x["potential_level"], x["score"])
+        return (x["score"], x["activation_rate"], x["meta_usage_rate"])
+
+    evo_candidates.sort(key=_sort_key, reverse=True)
+    hero_candidates.sort(key=_sort_key, reverse=True)
     return {
         "evo": evo_candidates[:top_n],
         "hero": hero_candidates[:top_n],

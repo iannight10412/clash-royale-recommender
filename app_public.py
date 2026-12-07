@@ -403,6 +403,11 @@ def main() -> None:
         ]
     )
 
+    SORT_MODE_KEYS = ["balanced", "usage", "winrate", "uplift", "synergy"]
+
+    def _sort_mode_label(mode: str) -> str:
+        return tr(lang, f"sort_{mode}")
+
     # =========================================================================
     # Tab 1: Card Collection Priority
     # =========================================================================
@@ -412,8 +417,19 @@ def main() -> None:
         with st.expander(tr(lang, "scoring_rules")):
             st.markdown(tr(lang, "t1_rules"))
 
+        t1_sort_mode = st.radio(
+            tr(lang, "sort_mode_label"),
+            options=SORT_MODE_KEYS,
+            format_func=_sort_mode_label,
+            horizontal=True,
+            key="t1_sort_mode",
+        )
+
         all_upgrades = get_top_upgrade_priorities(
-            card_metrics, top_n=None, use_level_dependency=use_level_dependency
+            card_metrics,
+            top_n=None,
+            use_level_dependency=use_level_dependency,
+            sort_mode=t1_sort_mode,
         )
         if not all_upgrades:
             st.success(tr(lang, "all_maxed"))
@@ -481,6 +497,18 @@ def main() -> None:
                                 f"**Lv.{item['actual_level']}**{pot_str} | **{score_lbl}: {item['priority_score']}**"
                             )
                             st.write(format_card_reason(item, lang))
+                            extra_bits = [
+                                tr(lang, "meta_usage_short", u=f"{item.get('meta_usage_rate', 0.0) * 100:.1f}")
+                            ]
+                            if item.get("meta_win_rate") is not None:
+                                extra_bits.append(
+                                    tr(lang, "meta_wr_short", wr=f"{item['meta_win_rate'] * 100:.1f}")
+                                )
+                            if item.get("high_lv_teammate_avg", 0.0) > 0:
+                                extra_bits.append(
+                                    tr(lang, "teammate_avg_lv", lv=item["high_lv_teammate_avg"])
+                                )
+                            st.caption(" | ".join(extra_bits))
                             st.caption(
                                 tr(
                                     lang,
@@ -995,6 +1023,14 @@ def main() -> None:
             )
         )
 
+        t5_sort_mode = st.radio(
+            tr(lang, "sort_mode_label"),
+            options=SORT_MODE_KEYS,
+            format_func=_sort_mode_label,
+            horizontal=True,
+            key="t5_sort_mode",
+        )
+
         evo_hero_recs = get_evo_and_hero_investment_recommendations(
             player_data=player_data,
             card_catalog=card_catalog,
@@ -1002,6 +1038,7 @@ def main() -> None:
             my_decks=my_decks,
             meta_data=meta_data,
             top_n=5,
+            sort_mode=t5_sort_mode,
         )
 
         def _render_special_list(items: list[dict[str, Any]], form: str) -> None:
@@ -1025,6 +1062,11 @@ def main() -> None:
                             f"Lv.{item['actual_level']} (Pot. Lv.{item['potential_level']}) | "
                             f"**{tr(lang, 't2_score', s=item['score'])}**"
                         )
+                        syn_txt = (
+                            f" | {tr(lang, 'teammate_avg_lv', lv=item['high_lv_teammate_avg'])}"
+                            if item.get("high_lv_teammate_avg", 0.0) > 0
+                            else ""
+                        )
                         st.caption(
                             tr(
                                 lang,
@@ -1034,6 +1076,7 @@ def main() -> None:
                                 form_u=item["meta_form_uses"],
                                 tot_u=item["meta_total_uses"],
                             )
+                            + syn_txt
                         )
                         if item["form_win_rate"] is not None and item["normal_win_rate"] is not None:
                             lift_pct = item["wr_lift"] * 100
