@@ -237,3 +237,12 @@ def fetch_and_save_meta_decks(
     }
     save_meta_decks(payload, filepath)
     return payload
+
+
+if __name__ == "__main__":
+    c = ClashRoyaleClient()
+    res = fetch_and_save_meta_decks(c, top_n=50, request_delay=0.15)
+    print(
+        f"Meta updated: players={res['players_sampled']}/{res['top_n']}, "
+        f"battles={res['battles_analyzed']}, decks={len(res['decks'])}"
+    )

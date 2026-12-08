@@ -1,0 +1,61 @@
+name: Daily Meta & Level Impact Update
+
+on:
+  schedule:
+    # Runs daily at 20:00 UTC (04:00 Taipei time)
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+    inputs:
+      update_level_impact:
+        description: "Also refresh mid/upper-ladder level_impact.json"
+        required: false
+        default: "true"
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  update-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install minimal dependencies
+        run: pip install requests python-dotenv
+
+      - name: Fetch Top-50 Global Meta Decks
+        env:
+          CR_API_TOKEN: ${{ secrets.CR_API_TOKEN }}
+        run: python meta_fetcher.py
+
+      - name: Fetch Upper-Mid Ladder Level Impact (Weekly on Sunday or Manual)
+        env:
+          CR_API_TOKEN: ${{ secrets.CR_API_TOKEN }}
+        run: |
+          DOW=$(date -u +%u)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.update_level_impact }}" = "true" ]; then
+            python level_impact_fetcher.py
+          elif [ "${{ github.event_name }}" = "schedule" ] && [ "$DOW" = "7" ]; then
+            python level_impact_fetcher.py
+          else
+            echo "Skipping level_impact_fetcher.py (runs weekly on Sunday UTC)."
+          fi
+
+      - name: Commit and push updated JSON caches
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add meta_decks.json level_impact.json
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: automated daily Meta update"
+            git push
+          fi
